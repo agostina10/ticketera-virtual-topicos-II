@@ -1,58 +1,46 @@
 import os
-from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
-
-DB_PRUEBAS = Path(__file__).resolve().parent / "ticketera_auth_pruebas.db"
-os.environ["TICKETERA_DB_PATH"] = str(DB_PRUEBAS)
 os.environ["JWT_SECRET_KEY"] = "clave-secreta-de-prueba-con-longitud-suficiente"
 
-from app.database import (
-    crear_tabla_usuarios,
-    crear_tabla_eventos,
-    crear_tablas_compra,
-)
 from main import app
 
 
 @pytest.fixture
 def cliente():
-    os.environ["TICKETERA_DB_PATH"] = str(DB_PRUEBAS)
-    if DB_PRUEBAS.exists():
-        DB_PRUEBAS.unlink()
-    crear_tabla_usuarios()
-    crear_tabla_eventos()
-    crear_tablas_compra()
-
+    # Un correo distinto por prueba evita colisiones con usuarios existentes.
     with TestClient(app) as test_client:
         yield test_client
 
-    if DB_PRUEBAS.exists():
-        DB_PRUEBAS.unlink()
+
+@pytest.fixture
+def correo_cliente():
+    return f"cliente-auth-{uuid4().hex}@prueba.com"
 
 
-def registrar_cliente(test_client):
+def registrar_cliente(test_client, correo):
     respuesta = test_client.post("/usuarios", json={
         "nombre": "Cliente",
-        "email": "cliente@prueba.com",
-        "contrasena": "clave1234"
+        "email": correo,
+        "contrasena": "clave1234",
     })
     assert respuesta.status_code == 201
 
 
-def test_rechaza_usuario_inexistente_y_contrasena_incorrecta(cliente):
+def test_rechaza_usuario_inexistente_y_contrasena_incorrecta(cliente, correo_cliente):
     respuesta = cliente.post("/login", json={
-        "email": "inexistente@prueba.com",
-        "contrasena": "clave1234"
+        "email": f"inexistente-{uuid4().hex}@prueba.com",
+        "contrasena": "clave1234",
     })
     assert respuesta.status_code == 401
 
-    registrar_cliente(cliente)
+    registrar_cliente(cliente, correo_cliente)
     respuesta = cliente.post("/login", json={
-        "email": "cliente@prueba.com",
-        "contrasena": "incorrecta"
+        "email": correo_cliente,
+        "contrasena": "incorrecta",
     })
     assert respuesta.status_code == 401
 
@@ -67,12 +55,13 @@ def test_rechaza_credenciales_mal_formadas(cliente, cuerpo):
     assert respuesta.status_code == 422
 
 
-def test_rechaza_acceso_sin_token_con_token_invalido_y_por_rol(cliente):
-    registrar_cliente(cliente)
+def test_rechaza_acceso_sin_token_con_token_invalido_y_por_rol(cliente, correo_cliente):
+    registrar_cliente(cliente, correo_cliente)
     inicio = cliente.post("/login", json={
-        "email": "cliente@prueba.com",
-        "contrasena": "clave1234"
+        "email": correo_cliente,
+        "contrasena": "clave1234",
     })
+    assert inicio.status_code == 200
     token = inicio.json()["access_token"]
 
     sin_token = cliente.get("/administrador")
@@ -80,12 +69,12 @@ def test_rechaza_acceso_sin_token_con_token_invalido_y_por_rol(cliente):
 
     token_invalido = cliente.get(
         "/administrador",
-        headers={"Authorization": "Bearer token-invalido"}
+        headers={"Authorization": "Bearer token-invalido"},
     )
     assert token_invalido.status_code == 401
 
     rol_insuficiente = cliente.get(
         "/administrador",
-        headers={"Authorization": f"Bearer {token}"}
+        headers={"Authorization": f"Bearer {token}"},
     )
     assert rol_insuficiente.status_code == 403
