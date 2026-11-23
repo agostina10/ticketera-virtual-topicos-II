@@ -1,8 +1,8 @@
-
-import bcrypt 
+import bcrypt
 import jwt
 import os
 from datetime import datetime, timedelta, timezone
+from fastapi import HTTPException
 
 
 def generar_hash(contrasena: str) -> str:
@@ -19,6 +19,7 @@ def verificar_contrasena(contrasena: str, hash_guardado: str) -> bool:
         contrasena.encode("utf-8"),
         hash_guardado.encode("utf-8")
     )
+
 
 def generar_token(id_usuario: int, rol: str) -> str:
     clave_secreta = os.environ.get("JWT_SECRET_KEY")
@@ -42,3 +43,30 @@ def generar_token(id_usuario: int, rol: str) -> str:
         clave_secreta,
         algorithm="HS256"
     )
+
+
+def verificar_token(token: str) -> dict:
+    clave_secreta = os.environ.get("JWT_SECRET_KEY")
+
+    if not clave_secreta:
+        raise RuntimeError(
+            "Falta configurar JWT_SECRET_KEY"
+        )
+
+    try:
+        datos = jwt.decode(
+            token,
+            clave_secreta,
+            algorithms=["HS256"]
+        )
+
+        if not datos.get("sub") or not datos.get("rol"):
+            raise jwt.InvalidTokenError()
+
+        return datos
+
+    except jwt.InvalidTokenError:
+        raise HTTPException(
+            status_code=401,
+            detail="Token inválido o vencido"
+        )
