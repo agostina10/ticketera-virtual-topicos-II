@@ -1,12 +1,12 @@
 
-import sqlite3
-
 from fastapi import FastAPI, HTTPException, Depends, Response
+from sqlalchemy.exc import IntegrityError
 
 from app.autenticacion import validar_rol, requerir_roles
 from app.usuarios import Usuario, UsuarioAdministrado, InicioSesion
 from app.eventos import CrearEvento
 from app.compras import SolicitudCompra
+
 from app.database import (
     crear_tabla_usuarios,
     guardar_usuario,
@@ -21,6 +21,7 @@ from app.database import (
     EventoSinInventarioError,
     procesar_compra
 )
+
 from app.seguridad import (
     generar_hash,
     verificar_contrasena,
@@ -31,9 +32,11 @@ from app.seguridad import (
 app = FastAPI(title="Sistema de Ticketera Virtual")
 
 
+
 crear_tabla_usuarios()
 crear_tabla_eventos()
 crear_tablas_compra()
+
 
 
 @app.get("/")
@@ -44,6 +47,8 @@ def inicio():
 @app.get("/validar-rol/{rol}")
 def verificar_rol(rol: str):
     return {"resultado": validar_rol(rol)}
+
+
 
 
 @app.post("/usuarios", status_code=201)
@@ -59,7 +64,7 @@ def crear_usuario(usuario: Usuario):
             contrasena_hash
         )
 
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         raise HTTPException(
             status_code=409,
             detail="El correo electrónico ya está registrado"
@@ -71,6 +76,7 @@ def crear_usuario(usuario: Usuario):
         "email": usuario.email,
         "rol": "cliente"
     }
+
 
 
 @app.post("/login")
@@ -109,6 +115,8 @@ def iniciar_sesion(datos: InicioSesion):
     }
 
 
+
+
 @app.get("/administrador")
 def acceso_administrador(
     usuario=Depends(requerir_roles("administrador"))
@@ -136,7 +144,7 @@ def crear_usuario_administrado(
             contrasena_hash
         )
 
-    except sqlite3.IntegrityError:
+    except IntegrityError:
         raise HTTPException(
             status_code=409,
             detail="El correo electrónico ya está registrado"
@@ -150,27 +158,52 @@ def crear_usuario_administrado(
     }
 
 
+
+
 @app.post("/eventos", status_code=201)
 def crear_evento(
     evento: CrearEvento,
     usuario=Depends(requerir_roles("event_owner"))
 ):
+
     nombres_asientos = []
+
     for nombre in evento.asientos or []:
+
         nombre_normalizado = nombre.strip()
+
         if not nombre_normalizado:
-            raise HTTPException(status_code=422, detail="Los nombres de asiento no pueden estar vacios")
+            raise HTTPException(
+                status_code=422,
+                detail="Los nombres de asiento no pueden estar vacios"
+            )
+
         if nombre_normalizado in nombres_asientos:
-            raise HTTPException(status_code=422, detail="No se permiten asientos duplicados")
+            raise HTTPException(
+                status_code=422,
+                detail="No se permiten asientos duplicados"
+            )
+
         nombres_asientos.append(nombre_normalizado)
 
     nombres_zonas = []
+
     for zona in evento.zonas or []:
+
         nombre_normalizado = zona.nombre.strip()
+
         if not nombre_normalizado:
-            raise HTTPException(status_code=422, detail="Los nombres de zona no pueden estar vacios")
+            raise HTTPException(
+                status_code=422,
+                detail="Los nombres de zona no pueden estar vacios"
+            )
+
         if nombre_normalizado in nombres_zonas:
-            raise HTTPException(status_code=422, detail="No se permiten zonas duplicadas")
+            raise HTTPException(
+                status_code=422,
+                detail="No se permiten zonas duplicadas"
+            )
+
         nombres_zonas.append(nombre_normalizado)
 
     evento_id = guardar_evento(
@@ -187,8 +220,11 @@ def crear_evento(
             evento.asientos,
             evento.zonas
         )
-    except (sqlite3.IntegrityError, ValueError) as error:
+
+    except (IntegrityError, ValueError) as error:
+
         eliminar_evento(evento_id)
+
         raise HTTPException(
             status_code=422,
             detail=str(error)
@@ -202,18 +238,25 @@ def crear_evento(
     }
 
 
+
+
 @app.patch("/eventos/{evento_id}/publicar")
 def publicar_evento_endpoint(
     evento_id: int,
     usuario=Depends(requerir_roles("event_owner"))
 ):
+
     try:
         publicado = publicar_evento(
             evento_id,
             int(usuario["sub"])
         )
+
     except EventoSinInventarioError as error:
-        raise HTTPException(status_code=409, detail=str(error))
+        raise HTTPException(
+            status_code=409,
+            detail=str(error)
+        )
 
     if not publicado:
         raise HTTPException(
@@ -228,8 +271,11 @@ def publicar_evento_endpoint(
     }
 
 
+
+
 @app.get("/eventos")
 def listar_eventos():
+
     eventos = consultar_eventos_publicados()
 
     return {
@@ -238,12 +284,15 @@ def listar_eventos():
     }
 
 
+
+
 @app.post("/compras", status_code=201)
 def comprar_entrada(
     response: Response,
     solicitud: SolicitudCompra,
     usuario=Depends(requerir_roles("cliente"))
 ):
+
     try:
         estado, compra = procesar_compra(
             int(usuario["sub"]),
@@ -252,13 +301,23 @@ def comprar_entrada(
             solicitud.asiento_id,
             solicitud.zona_id
         )
+
     except LookupError as error:
-        raise HTTPException(status_code=409, detail=str(error))
+        raise HTTPException(
+            status_code=409,
+            detail=str(error)
+        )
+
     except ValueError as error:
-        raise HTTPException(status_code=409, detail=str(error))
+        raise HTTPException(
+            status_code=409,
+            detail=str(error)
+        )
 
     if estado == "idempotente":
+
         response.status_code = 200
+
         return {
             "mensaje": "Compra existente devuelta",
             "compra": compra

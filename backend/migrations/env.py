@@ -1,5 +1,4 @@
 
-import os
 from logging.config import fileConfig
 
 from sqlalchemy import engine_from_config
@@ -7,17 +6,14 @@ from sqlalchemy import pool
 
 from alembic import context
 from app.models import Base
+from app.database import obtener_database_url
+
 
 # Configuración de Alembic
 config = context.config
 
-# Obtener la conexión a PostgreSQL desde el entorno
-database_url = os.environ.get("DATABASE_URL")
-
-if not database_url:
-    raise RuntimeError(
-        "DATABASE_URL must be set before running Alembic commands"
-    )
+# Obtener la conexión PostgreSQL desde el entorno o .env
+database_url = obtener_database_url()
 
 config.set_main_option(
     "sqlalchemy.url",
@@ -33,7 +29,7 @@ target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
-    """Ejecutar migraciones sin conexión directa a la base de datos."""
+    """Ejecutar migraciones sin conexión directa."""
 
     url = config.get_main_option("sqlalchemy.url")
 
@@ -49,7 +45,7 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-    """Ejecutar migraciones con conexión a PostgreSQL."""
+    """Ejecutar migraciones con PostgreSQL."""
 
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
