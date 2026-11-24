@@ -1,0 +1,1 @@
+"""Ventas service persistence package."""

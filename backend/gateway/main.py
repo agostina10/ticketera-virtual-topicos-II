@@ -1,15 +1,20 @@
 
+import os
+
+import httpx
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
+from fastapi.responses import JSONResponse
 
-from app.autenticacion import validar_rol
+from app.autenticacion import requerir_roles, validar_rol
+from app.compras import SolicitudCompra
 from app.usuarios import InicioSesion
-from app.database import buscar_usuario_por_email
 from app.seguridad import (
     verificar_contrasena,
     generar_token,
     verificar_token
 )
+from .database import buscar_usuario_por_email
 
 
 app = FastAPI(
@@ -18,6 +23,15 @@ app = FastAPI(
 )
 
 autenticacion_bearer = HTTPBearer()
+
+CATALOGO_URL = os.getenv(
+    "CATALOGO_URL",
+    "http://127.0.0.1:8002"
+)
+VENTAS_URL = os.getenv(
+    "VENTAS_URL",
+    "http://127.0.0.1:8003"
+).rstrip("/")
 
 
 # Verificar que el Gateway esté funcionando
@@ -93,3 +107,86 @@ def acceso_administrador(
     return {
         "mensaje": "Acceso autorizado para administrador"
     }
+
+
+# Consultar eventos a través del servicio de Catálogo
+@app.get("/eventos")
+def listar_eventos():
+
+    try:
+        with httpx.Client(timeout=5.0) as cliente:
+            respuesta = cliente.get(
+                f"{CATALOGO_URL}/eventos"
+            )
+
+        respuesta.raise_for_status()
+        return respuesta.json()
+
+    except httpx.TimeoutException:
+        raise HTTPException(
+            status_code=504,
+            detail="El servicio de Catálogo tardó demasiado en responder"
+        )
+
+    except httpx.HTTPStatusError:
+        raise HTTPException(
+            status_code=503,
+            detail="El servicio de Catálogo devolvió un error"
+        )
+
+    except (httpx.RequestError, ValueError):
+        raise HTTPException(
+            status_code=503,
+            detail="El servicio de Catálogo no está disponible"
+        )
+
+
+@app.post(
+    "/compras",
+    status_code=201,
+    dependencies=[Depends(requerir_roles("cliente"))],
+)
+def comprar_entrada(
+    solicitud: SolicitudCompra,
+    credenciales: HTTPAuthorizationCredentials = Depends(
+        autenticacion_bearer
+    ),
+):
+    try:
+        with httpx.Client(timeout=5.0) as cliente:
+            respuesta = cliente.post(
+                f"{VENTAS_URL.rstrip('/')}/compras",
+                headers={
+                    "Authorization": f"Bearer {credenciales.credentials}"
+                },
+                json=solicitud.model_dump(exclude_unset=True),
+            )
+    except httpx.TimeoutException as error:
+        raise HTTPException(
+            status_code=504,
+            detail="El servicio de Ventas tardó demasiado en responder"
+        ) from error
+    except httpx.RequestError as error:
+        raise HTTPException(
+            status_code=503,
+            detail="El servicio de Ventas no está disponible"
+        ) from error
+
+    try:
+        contenido = respuesta.json()
+    except ValueError as error:
+        raise HTTPException(
+            status_code=503,
+            detail="El servicio de Ventas devolvió una respuesta inválida"
+        ) from error
+
+    if respuesta.status_code >= 500 and respuesta.status_code not in (503, 504):
+        raise HTTPException(
+            status_code=503,
+            detail="El servicio de Ventas devolvió un error"
+        )
+
+    return JSONResponse(
+        status_code=respuesta.status_code,
+        content=contenido,
+    )

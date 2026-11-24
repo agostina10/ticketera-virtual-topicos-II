@@ -4,7 +4,8 @@ from pathlib import Path
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.exc import IntegrityError
+
+from .compras_core import procesar_compra as _procesar_compra_core
 
 
 class EventoSinInventarioError(Exception):
@@ -324,6 +325,24 @@ def buscar_compra_idempotente(cliente_id, operation_id):
 # PROCESAMIENTO DE COMPRAS
 # --------------------------------------------------
 
+def _validar_evento_publicado(session, evento_id):
+    evento = session.execute(
+        text("""
+            SELECT estado
+            FROM eventos
+            WHERE id = :evento_id
+            FOR UPDATE
+        """),
+        {"evento_id": evento_id}
+    ).first()
+
+    if evento is None:
+        raise LookupError("Evento no encontrado")
+
+    if evento[0] != "publicado":
+        raise LookupError("El evento no está publicado")
+
+
 def procesar_compra(
     cliente_id,
     operation_id,
@@ -331,190 +350,12 @@ def procesar_compra(
     asiento_id=None,
     zona_id=None
 ):
-    if (asiento_id is None) == (zona_id is None):
-        raise ValueError(
-            "Debe indicar un asiento o una zona, pero no ambos"
-        )
-
-    try:
-        with SessionLocal.begin() as session:
-
-            existente = session.execute(
-                text("""
-                    SELECT id, evento_id, tipo, asiento_id, zona_id, operation_id
-                    FROM compras
-                    WHERE cliente_id = :cliente_id
-                    AND operation_id = :operation_id
-                """),
-                {
-                    "cliente_id": cliente_id,
-                    "operation_id": operation_id
-                }
-            ).mappings().first()
-
-            if existente:
-                datos_coinciden = (
-                    existente["evento_id"] == evento_id
-                    and (
-                        (
-                            asiento_id is not None
-                            and existente["tipo"] == "numerada"
-                            and existente["asiento_id"] == asiento_id
-                        )
-                        or
-                        (
-                            zona_id is not None
-                            and existente["tipo"] == "no_numerada"
-                            and existente["zona_id"] == zona_id
-                        )
-                    )
-                )
-
-                if not datos_coinciden:
-                    raise ValueError(
-                        "operation_id ya fue utilizado con datos diferentes"
-                    )
-
-                resultado = dict(existente)
-                resultado["idempotente"] = True
-
-                return "idempotente", resultado
-
-            evento = session.execute(
-                text("""
-                    SELECT estado
-                    FROM eventos
-                    WHERE id = :evento_id
-                    FOR UPDATE
-                """),
-                {"evento_id": evento_id}
-            ).first()
-
-            if evento is None:
-                raise LookupError("Evento no encontrado")
-
-            if evento[0] != "publicado":
-                raise LookupError("El evento no está publicado")
-
-            if asiento_id is not None:
-
-                session.execute(
-                    text("""
-                        SELECT id
-                        FROM asientos
-                        WHERE id = :asiento_id
-                        AND evento_id = :evento_id
-                        FOR UPDATE
-                    """),
-                    {
-                        "asiento_id": asiento_id,
-                        "evento_id": evento_id
-                    }
-                )
-
-                actualizacion = session.execute(
-                    text("""
-                        UPDATE asientos
-                        SET estado = 'vendido'
-                        WHERE id = :asiento_id
-                        AND evento_id = :evento_id
-                        AND estado = 'disponible'
-                    """),
-                    {
-                        "asiento_id": asiento_id,
-                        "evento_id": evento_id
-                    }
-                )
-
-                if actualizacion.rowcount != 1:
-                    raise LookupError("El asiento no está disponible")
-
-                tipo = "numerada"
-                asiento = asiento_id
-                zona = None
-
-            else:
-
-                session.execute(
-                    text("""
-                        SELECT id
-                        FROM zonas
-                        WHERE id = :zona_id
-                        AND evento_id = :evento_id
-                        FOR UPDATE
-                    """),
-                    {
-                        "zona_id": zona_id,
-                        "evento_id": evento_id
-                    }
-                )
-
-                actualizacion = session.execute(
-                    text("""
-                        UPDATE zonas
-                        SET disponible = disponible - 1
-                        WHERE id = :zona_id
-                        AND evento_id = :evento_id
-                        AND disponible > 0
-                    """),
-                    {
-                        "zona_id": zona_id,
-                        "evento_id": evento_id
-                    }
-                )
-
-                if actualizacion.rowcount != 1:
-                    raise LookupError(
-                        "La zona no tiene disponibilidad"
-                    )
-
-                tipo = "no_numerada"
-                asiento = None
-                zona = zona_id
-
-            compra_id = session.execute(
-                text("""
-                    INSERT INTO compras (
-                        evento_id,
-                        cliente_id,
-                        tipo,
-                        asiento_id,
-                        zona_id,
-                        operation_id
-                    )
-                    VALUES (
-                        :evento_id,
-                        :cliente_id,
-                        :tipo,
-                        :asiento_id,
-                        :zona_id,
-                        :operation_id
-                    )
-                    RETURNING id
-                """),
-                {
-                    "evento_id": evento_id,
-                    "cliente_id": cliente_id,
-                    "tipo": tipo,
-                    "asiento_id": asiento,
-                    "zona_id": zona,
-                    "operation_id": operation_id
-                }
-            ).scalar_one()
-
-            resultado = {
-                "id": compra_id,
-                "evento_id": evento_id,
-                "tipo": tipo,
-                "asiento_id": asiento,
-                "zona_id": zona,
-                "operation_id": operation_id,
-                "idempotente": False
-            }
-
-            return "creada", resultado
-
-    except IntegrityError as error:
-        raise ValueError(
-            "No se pudo registrar la compra: existe un conflicto de integridad"
-        ) from error
+    return _procesar_compra_core(
+        SessionLocal,
+        cliente_id,
+        operation_id,
+        evento_id,
+        asiento_id,
+        zona_id,
+        validar_evento=_validar_evento_publicado
+    )

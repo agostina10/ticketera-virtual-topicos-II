@@ -1,0 +1,78 @@
+import uvicorn
+from fastapi import Depends, FastAPI, HTTPException, Response
+from fastapi.security import HTTPAuthorizationCredentials
+
+from app.autenticacion import (
+    esquema_seguridad,
+    requerir_roles,
+)
+from app.compras import SolicitudCompra
+from app.compras_core import procesar_compra
+
+from .catalogo_client import (
+    CatalogoTimeoutError,
+    CatalogoUnavailableError,
+    validar_evento_publicado,
+)
+from .database import SessionLocal
+
+
+app = FastAPI(
+    title="Ticketera Virtual - Servicio de Ventas",
+    version="1.0.0"
+)
+
+@app.get("/health")
+def verificar_estado():
+    return {
+        "servicio": "ventas",
+        "estado": "activo"
+    }
+
+
+@app.post("/compras", status_code=201)
+def comprar_entrada(
+    response: Response,
+    solicitud: SolicitudCompra,
+    usuario=Depends(requerir_roles("cliente")),
+    credenciales: HTTPAuthorizationCredentials = Depends(esquema_seguridad),
+):
+    try:
+        validar_evento_publicado(
+            solicitud.evento_id,
+            credenciales.credentials,
+        )
+    except CatalogoTimeoutError as error:
+        raise HTTPException(status_code=504, detail=str(error)) from error
+    except CatalogoUnavailableError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except LookupError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+    try:
+        estado, compra = procesar_compra(
+            SessionLocal,
+            int(usuario["sub"]),
+            solicitud.operation_id,
+            solicitud.evento_id,
+            solicitud.asiento_id,
+            solicitud.zona_id,
+        )
+    except (LookupError, ValueError) as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+    if estado == "idempotente":
+        response.status_code = 200
+        return {
+            "mensaje": "Compra existente devuelta",
+            "compra": compra,
+        }
+
+    return {
+        "mensaje": "Compra registrada correctamente",
+        "compra": compra,
+    }
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="0.0.0.0", port=8003)

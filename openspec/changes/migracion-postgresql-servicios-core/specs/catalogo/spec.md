@@ -20,6 +20,21 @@ Catálogo MUST exponer los eventos publicados a los clientes y mantener los borr
 - **WHEN** un cliente solicita el catálogo de eventos
 - **THEN** Catálogo devuelve únicamente eventos publicados
 
+### Requirement: Consulta interna del estado de publicación
+Catálogo MUST ofrecer a los servicios internos una consulta autenticada del estado de publicación de un evento, sin exponerla como ruta pública del Gateway.
+
+#### Scenario: Un cliente autenticado consulta el estado de un evento existente
+- **WHEN** un cliente con un JWT válido consulta `GET /interno/eventos/{evento_id}/publicacion`
+- **THEN** Catálogo devuelve el identificador del evento y si está publicado
+
+#### Scenario: Se consulta un evento inexistente
+- **WHEN** un cliente autenticado consulta el estado de un evento que no existe
+- **THEN** Catálogo responde `404` sin consultar otra base de datos
+
+#### Scenario: El solicitante no está autorizado
+- **WHEN** la consulta no incluye un JWT válido o el rol no es `cliente`
+- **THEN** Catálogo responde `401` o `403` y no devuelve el estado del evento
+
 ### Requirement: Publicación confirmada por inventario
 Catálogo MUST publicar un borrador únicamente después de que Ventas confirme que el evento tiene inventario de tickets válido y disponible.
 
