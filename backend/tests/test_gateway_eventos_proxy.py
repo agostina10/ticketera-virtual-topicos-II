@@ -1,0 +1,346 @@
+import importlib
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+
+@pytest.fixture
+def gateway(monkeypatch):
+    monkeypatch.setenv(
+        "GATEWAY_DATABASE_URL",
+        "postgresql+psycopg://test:test@localhost/ticketera_gateway",
+    )
+    monkeypatch.setenv(
+        "JWT_SECRET_KEY",
+        "clave-secreta-de-prueba-con-longitud-suficiente",
+    )
+    module = importlib.import_module("gateway.main")
+    monkeypatch.setattr(module, "CATALOGO_URL", "http://catalogo.test")
+    monkeypatch.setattr(module, "VENTAS_URL", "http://ventas.test")
+
+    with TestClient(module.app) as client:
+        yield client, module
+
+
+def crear_token(rol="event_owner"):
+    seguridad = importlib.import_module("app.seguridad")
+    return seguridad.generar_token(42, rol)
+
+
+class FakeResponse:
+    def __init__(self, status_code, content=None):
+        self.status_code = status_code
+        self.content = content
+
+    def json(self):
+        if isinstance(self.content, Exception):
+            raise self.content
+        return self.content
+
+    def raise_for_status(self):
+        pass
+
+
+def instalar_cliente_http(monkeypatch, module, respuestas):
+    solicitudes = []
+    respuestas = iter(respuestas)
+
+    class FakeClient:
+        def __init__(self, timeout):
+            assert timeout == 5.0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            _ = args
+            return False
+
+        def request(self, method, url, headers, json):
+            solicitudes.append({
+                "method": method,
+                "url": url,
+                "headers": headers,
+                "json": json,
+            })
+            respuesta = next(respuestas)
+            if isinstance(respuesta, Exception):
+                raise respuesta
+            return respuesta
+
+    monkeypatch.setattr(module.httpx, "Client", FakeClient)
+    return solicitudes
+
+
+def cuerpo_evento(con_inventario=True):
+    evento = {
+        "nombre": "Concierto",
+        "descripcion": "En vivo",
+        "fecha": "2027-01-01T20:00:00",
+        "lugar": "Teatro",
+    }
+    if con_inventario:
+        evento["asientos"] = [" A1 "]
+        evento["zonas"] = [{"nombre": " General ", "capacidad": 3}]
+    return evento
+
+
+def test_gateway_coordina_borrador_e_inventario(gateway, monkeypatch):
+    client, module = gateway
+    jwt = crear_token()
+    evento = {
+        "mensaje": "Evento creado correctamente",
+        "id": 71,
+        "nombre": "Concierto",
+        "estado": "borrador",
+    }
+    solicitudes = instalar_cliente_http(
+        monkeypatch,
+        module,
+        [
+            FakeResponse(201, evento),
+            FakeResponse(201, {"evento_id": 71}),
+        ],
+    )
+
+    respuesta = client.post(
+        "/eventos",
+        headers={"Authorization": f"Bearer {jwt}"},
+        json=cuerpo_evento(),
+    )
+
+    assert respuesta.status_code == 201
+    assert respuesta.json() == evento
+    assert solicitudes == [
+        {
+            "method": "POST",
+            "url": "http://catalogo.test/eventos",
+            "headers": {"Authorization": f"Bearer {jwt}"},
+            "json": {
+                "nombre": "Concierto",
+                "descripcion": "En vivo",
+                "fecha": "2027-01-01T20:00:00",
+                "lugar": "Teatro",
+            },
+        },
+        {
+            "method": "POST",
+            "url": "http://ventas.test/interno/eventos/71/inventario",
+            "headers": {"Authorization": f"Bearer {jwt}"},
+            "json": {
+                "asientos": ["A1"],
+                "zonas": [{"nombre": "General", "capacidad": 3}],
+            },
+        },
+    ]
+
+
+def test_listado_de_eventos_se_enruta_y_conserva_el_contrato(
+    gateway,
+    monkeypatch,
+):
+    client, module = gateway
+    contenido = {
+        "total": 1,
+        "eventos": [{"id": 71, "nombre": "Concierto"}],
+    }
+    solicitudes = []
+
+    class FakeClient:
+        def __init__(self, timeout):
+            assert timeout == 5.0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            _ = args
+            return False
+
+        def get(self, url):
+            solicitudes.append(url)
+            return FakeResponse(200, contenido)
+
+    monkeypatch.setattr(module.httpx, "Client", FakeClient)
+
+    respuesta = client.get("/eventos")
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == contenido
+    assert solicitudes == ["http://catalogo.test/eventos"]
+
+
+def test_fallo_de_ventas_compensa_el_borrador(gateway, monkeypatch):
+    client, module = gateway
+    solicitudes = instalar_cliente_http(
+        monkeypatch,
+        module,
+        [
+            FakeResponse(201, {
+                "id": 72,
+                "nombre": "Concierto",
+                "estado": "borrador",
+            }),
+            FakeResponse(503, {"detail": "Ventas no disponible"}),
+            FakeResponse(204),
+        ],
+    )
+
+    respuesta = client.post(
+        "/eventos",
+        headers={"Authorization": f"Bearer {crear_token()}"},
+        json=cuerpo_evento(),
+    )
+
+    assert respuesta.status_code == 503
+    assert "borrador fue compensado" in respuesta.json()["detail"]
+    assert [solicitud["method"] for solicitud in solicitudes] == [
+        "POST",
+        "POST",
+        "DELETE",
+    ]
+    assert solicitudes[-1]["url"].endswith(
+        "/interno/eventos/72/borrador"
+    )
+
+
+def test_timeout_y_fallo_de_compensacion_no_se_reportan_como_exito(
+    gateway,
+    monkeypatch,
+):
+    client, module = gateway
+    solicitudes = instalar_cliente_http(
+        monkeypatch,
+        module,
+        [
+            FakeResponse(201, {
+                "id": 73,
+                "nombre": "Concierto",
+                "estado": "borrador",
+            }),
+            httpx.ReadTimeout("timeout"),
+            FakeResponse(503, {"detail": "Catálogo no disponible"}),
+        ],
+    )
+
+    respuesta = client.post(
+        "/eventos",
+        headers={"Authorization": f"Bearer {crear_token()}"},
+        json=cuerpo_evento(),
+    )
+
+    assert respuesta.status_code == 504
+    assert "permanece sin publicar" in respuesta.json()["detail"]
+    assert len(solicitudes) == 3
+
+
+def test_creacion_sin_inventario_conserva_borrador_y_no_llama_ventas(
+    gateway,
+    monkeypatch,
+):
+    client, module = gateway
+    evento = {
+        "id": 74,
+        "nombre": "Concierto",
+        "estado": "borrador",
+    }
+    solicitudes = instalar_cliente_http(
+        monkeypatch,
+        module,
+        [FakeResponse(201, evento)],
+    )
+
+    respuesta = client.post(
+        "/eventos",
+        headers={"Authorization": f"Bearer {crear_token()}"},
+        json=cuerpo_evento(con_inventario=False),
+    )
+
+    assert respuesta.status_code == 201
+    assert respuesta.json() == evento
+    assert [solicitud["url"] for solicitud in solicitudes] == [
+        "http://catalogo.test/eventos",
+    ]
+
+
+def test_publicacion_se_enruta_a_catalogo_y_rechaza_roles_incorrectos(
+    gateway,
+    monkeypatch,
+):
+    client, module = gateway
+    jwt = crear_token()
+    solicitudes = instalar_cliente_http(
+        monkeypatch,
+        module,
+        [FakeResponse(200, {"id": 75, "estado": "publicado"})],
+    )
+
+    respuesta = client.patch(
+        "/eventos/75/publicar",
+        headers={"Authorization": f"Bearer {jwt}"},
+    )
+    rechazada = client.patch(
+        "/eventos/75/publicar",
+        headers={"Authorization": f"Bearer {crear_token('cliente')}"},
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["estado"] == "publicado"
+    assert rechazada.status_code == 403
+    assert len(solicitudes) == 1
+    assert solicitudes[0]["method"] == "PATCH"
+    assert solicitudes[0]["url"] == (
+        "http://catalogo.test/eventos/75/publicar"
+    )
+
+
+@pytest.mark.parametrize(
+    ("error", "status_code"),
+    [
+        (httpx.ReadTimeout("timeout"), 504),
+        (httpx.ConnectError("unavailable"), 503),
+    ],
+)
+def test_fallo_de_catalogo_impide_confirmar_publicacion(
+    gateway,
+    monkeypatch,
+    error,
+    status_code,
+):
+    client, module = gateway
+    instalar_cliente_http(monkeypatch, module, [error])
+
+    respuesta = client.patch(
+        "/eventos/76/publicar",
+        headers={"Authorization": f"Bearer {crear_token()}"},
+    )
+
+    assert respuesta.status_code == status_code
+    assert "servicio interno" in respuesta.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    ("error", "status_code"),
+    [
+        (httpx.ReadTimeout("timeout"), 504),
+        (httpx.ConnectError("unavailable"), 503),
+    ],
+)
+def test_fallos_de_catalogo_en_creacion_son_explicitos(
+    gateway,
+    monkeypatch,
+    error,
+    status_code,
+):
+    client, module = gateway
+    instalar_cliente_http(monkeypatch, module, [error])
+
+    respuesta = client.post(
+        "/eventos",
+        headers={"Authorization": f"Bearer {crear_token()}"},
+        json=cuerpo_evento(),
+    )
+
+    assert respuesta.status_code == status_code
+    assert "servicio interno" in respuesta.json()["detail"]

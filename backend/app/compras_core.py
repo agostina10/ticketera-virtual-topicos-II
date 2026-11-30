@@ -2,6 +2,55 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
 
+def _buscar_replay(
+    session,
+    cliente_id,
+    operation_id,
+    evento_id,
+    asiento_id,
+    zona_id,
+):
+    existente = session.execute(
+        text("""
+            SELECT id, evento_id, tipo, asiento_id, zona_id, operation_id
+            FROM compras
+            WHERE cliente_id = :cliente_id
+            AND operation_id = :operation_id
+        """),
+        {
+            "cliente_id": cliente_id,
+            "operation_id": operation_id,
+        },
+    ).mappings().first()
+
+    if existente is None:
+        return None
+
+    datos_coinciden = (
+        existente["evento_id"] == evento_id
+        and (
+            (
+                asiento_id is not None
+                and existente["tipo"] == "numerada"
+                and existente["asiento_id"] == asiento_id
+            )
+            or (
+                zona_id is not None
+                and existente["tipo"] == "no_numerada"
+                and existente["zona_id"] == zona_id
+            )
+        )
+    )
+    if not datos_coinciden:
+        raise ValueError(
+            "operation_id ya fue utilizado con datos diferentes"
+        )
+
+    resultado = dict(existente)
+    resultado["idempotente"] = True
+    return "idempotente", resultado
+
+
 def procesar_compra(
     session_factory,
     cliente_id,
@@ -18,47 +67,16 @@ def procesar_compra(
 
     try:
         with session_factory.begin() as session:
-
-            existente = session.execute(
-                text("""
-                    SELECT id, evento_id, tipo, asiento_id, zona_id, operation_id
-                    FROM compras
-                    WHERE cliente_id = :cliente_id
-                    AND operation_id = :operation_id
-                """),
-                {
-                    "cliente_id": cliente_id,
-                    "operation_id": operation_id
-                }
-            ).mappings().first()
-
-            if existente:
-                datos_coinciden = (
-                    existente["evento_id"] == evento_id
-                    and (
-                        (
-                            asiento_id is not None
-                            and existente["tipo"] == "numerada"
-                            and existente["asiento_id"] == asiento_id
-                        )
-                        or
-                        (
-                            zona_id is not None
-                            and existente["tipo"] == "no_numerada"
-                            and existente["zona_id"] == zona_id
-                        )
-                    )
-                )
-
-                if not datos_coinciden:
-                    raise ValueError(
-                        "operation_id ya fue utilizado con datos diferentes"
-                    )
-
-                resultado = dict(existente)
-                resultado["idempotente"] = True
-
-                return "idempotente", resultado
+            replay = _buscar_replay(
+                session,
+                cliente_id,
+                operation_id,
+                evento_id,
+                asiento_id,
+                zona_id,
+            )
+            if replay is not None:
+                return replay
 
             if validar_evento is not None:
                 validar_evento(session, evento_id)
@@ -94,6 +112,16 @@ def procesar_compra(
                 )
 
                 if actualizacion.rowcount != 1:
+                    replay = _buscar_replay(
+                        session,
+                        cliente_id,
+                        operation_id,
+                        evento_id,
+                        asiento_id,
+                        zona_id,
+                    )
+                    if replay is not None:
+                        return replay
                     raise LookupError("El asiento no está disponible")
 
                 tipo = "numerada"
@@ -131,6 +159,16 @@ def procesar_compra(
                 )
 
                 if actualizacion.rowcount != 1:
+                    replay = _buscar_replay(
+                        session,
+                        cliente_id,
+                        operation_id,
+                        evento_id,
+                        asiento_id,
+                        zona_id,
+                    )
+                    if replay is not None:
+                        return replay
                     raise LookupError(
                         "La zona no tiene disponibilidad"
                     )
@@ -182,6 +220,17 @@ def procesar_compra(
             return "creada", resultado
 
     except IntegrityError as error:
+        with session_factory.begin() as session:
+            replay = _buscar_replay(
+                session,
+                cliente_id,
+                operation_id,
+                evento_id,
+                asiento_id,
+                zona_id,
+            )
+        if replay is not None:
+            return replay
         raise ValueError(
             "No se pudo registrar la compra: existe un conflicto de integridad"
         ) from error

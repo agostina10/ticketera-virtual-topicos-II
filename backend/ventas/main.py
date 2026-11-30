@@ -1,26 +1,37 @@
-import uvicorn
-from fastapi import Depends, FastAPI, HTTPException, Response
-from fastapi.security import HTTPAuthorizationCredentials
 
+import uvicorn
+from fastapi import Depends, FastAPI, HTTPException, Path, Response
+from fastapi.security import HTTPAuthorizationCredentials
+from pydantic import BaseModel, Field
+
+from app.eventos import ZonaCapacidad
 from app.autenticacion import (
     esquema_seguridad,
     requerir_roles,
 )
 from app.compras import SolicitudCompra
 from app.compras_core import procesar_compra
+from app.http_logging import install_http_request_logging
 
 from .catalogo_client import (
     CatalogoTimeoutError,
     CatalogoUnavailableError,
     validar_evento_publicado,
 )
-from .database import SessionLocal
+from .database import (
+    InventarioConflictError,
+    SessionLocal,
+    consultar_inventario_disponible,
+    registrar_inventario_evento,
+)
 
 
 app = FastAPI(
     title="Ticketera Virtual - Servicio de Ventas",
     version="1.0.0"
 )
+install_http_request_logging(app, "ventas")
+
 
 @app.get("/health")
 def verificar_estado():
@@ -71,6 +82,64 @@ def comprar_entrada(
     return {
         "mensaje": "Compra registrada correctamente",
         "compra": compra,
+    }
+
+
+# Registro de inventario de eventos
+
+class SolicitudInventario(BaseModel):
+    asientos: list[str] = Field(default_factory=list)
+    zonas: list[ZonaCapacidad] = Field(default_factory=list)
+
+
+@app.post(
+    "/interno/eventos/{evento_id}/inventario",
+    status_code=201,
+    include_in_schema=False,
+)
+def crear_inventario(
+    response: Response,
+    solicitud: SolicitudInventario,
+    evento_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("event_owner")),
+):
+    try:
+        resultado = registrar_inventario_evento(
+            evento_id,
+            solicitud.asientos,
+            solicitud.zonas,
+        )
+    except InventarioConflictError as error:
+        raise HTTPException(
+            status_code=409,
+            detail=str(error),
+        ) from error
+    except ValueError as error:
+        raise HTTPException(
+            status_code=422,
+            detail=str(error),
+        ) from error
+
+    if resultado == "idempotente":
+        response.status_code = 200
+
+    return {
+        "mensaje": "Inventario registrado correctamente",
+        "evento_id": evento_id,
+    }
+
+
+@app.get(
+    "/interno/eventos/{evento_id}/inventario/disponible",
+    include_in_schema=False,
+)
+def verificar_inventario_disponible(
+    evento_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("event_owner")),
+):
+    return {
+        "evento_id": evento_id,
+        "disponible": consultar_inventario_disponible(evento_id),
     }
 
 

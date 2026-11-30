@@ -132,6 +132,148 @@ def test_login_usa_persistencia_gateway_y_conserva_respuesta(
     )
 
 
+def test_gateway_conserva_ruta_inicio_y_respuesta_de_administrador(
+    gateway_store,
+):
+    main = importlib.import_module("gateway.main")
+    seguridad = importlib.import_module("app.seguridad")
+
+    with TestClient(main.app) as client:
+        inicio = client.get("/")
+        validacion = client.get("/validar-rol/event_owner")
+        administrador = client.get(
+            "/administrador",
+            headers={
+                "Authorization": (
+                    "Bearer "
+                    + seguridad.generar_token(73, "administrador")
+                )
+            },
+        )
+
+    assert inicio.status_code == 200
+    assert inicio.json() == {
+        "mensaje": "Bienvenido al sistema de ticketera",
+    }
+    assert validacion.status_code == 200
+    assert validacion.json() == {"resultado": "Rol válido"}
+    assert administrador.status_code == 200
+    assert administrador.json() == {
+        "mensaje": "Acceso autorizado para administrador",
+        "usuario": "73",
+        "rol": "administrador",
+    }
+
+
+def test_registro_publico_crea_cliente_con_contrasena_hasheada(gateway_store):
+    database, _, _ = gateway_store
+    main = importlib.import_module("gateway.main")
+    seguridad = importlib.import_module("app.seguridad")
+    contrasena = "clave-segura-123"
+
+    with TestClient(main.app) as client:
+        respuesta = client.post(
+            "/usuarios",
+            json={
+                "nombre": "Nuevo cliente",
+                "email": "nuevo@example.com",
+                "contrasena": contrasena,
+            },
+        )
+
+    assert respuesta.status_code == 201
+    assert respuesta.json() == {
+        "mensaje": "Usuario guardado correctamente",
+        "nombre": "Nuevo cliente",
+        "email": "nuevo@example.com",
+        "rol": "cliente",
+    }
+    guardado = database.buscar_usuario_por_email("nuevo@example.com")
+    assert guardado[3] == "cliente"
+    assert guardado[4] != contrasena
+    assert seguridad.verificar_contrasena(contrasena, guardado[4])
+
+
+def test_registro_rechaza_email_duplicado(gateway_store):
+    _, models, session_factory = gateway_store
+    main = importlib.import_module("gateway.main")
+    with session_factory.begin() as session:
+        session.add(models.Usuario(
+            nombre="Existente",
+            email="duplicado@example.com",
+            rol="cliente",
+            contrasena_hash="hash",
+        ))
+
+    with TestClient(main.app) as client:
+        respuesta = client.post(
+            "/usuarios",
+            json={
+                "nombre": "Otro",
+                "email": "duplicado@example.com",
+                "contrasena": "clave-segura-123",
+            },
+        )
+
+    assert respuesta.status_code == 409
+    assert respuesta.json()["detail"] == (
+        "El correo electrónico ya está registrado"
+    )
+
+
+def test_administracion_de_usuarios_exige_admin_y_respeta_rol(gateway_store):
+    database, models, session_factory = gateway_store
+    main = importlib.import_module("gateway.main")
+    seguridad = importlib.import_module("app.seguridad")
+    with session_factory.begin() as session:
+        session.add(models.Usuario(
+            nombre="Cliente",
+            email="cliente@example.com",
+            rol="cliente",
+            contrasena_hash="hash",
+        ))
+
+    payload = {
+        "nombre": "Organizador",
+        "email": "organizador@example.com",
+        "contrasena": "clave-segura-123",
+        "rol": "event_owner",
+    }
+    with TestClient(main.app) as client:
+        denegada = client.post(
+            "/administrador/usuarios",
+            headers={
+                "Authorization": (
+                    "Bearer "
+                    + seguridad.generar_token(1, "cliente")
+                )
+            },
+            json=payload,
+        )
+        aceptada = client.post(
+            "/administrador/usuarios",
+            headers={
+                "Authorization": (
+                    "Bearer "
+                    + seguridad.generar_token(2, "administrador")
+                )
+            },
+            json=payload,
+        )
+
+    assert denegada.status_code == 403
+    assert aceptada.status_code == 201
+    assert aceptada.json() == {
+        "mensaje": "Usuario creado por administrador",
+        "nombre": "Organizador",
+        "email": "organizador@example.com",
+        "rol": "event_owner",
+    }
+    assert database.buscar_usuario_por_email("organizador@example.com")[3] == (
+        "event_owner"
+    )
+
+
 def test_persistencia_gateway_no_usa_database_url_como_fallback(monkeypatch):
     monkeypatch.delenv("GATEWAY_DATABASE_URL", raising=False)
     monkeypatch.setenv(

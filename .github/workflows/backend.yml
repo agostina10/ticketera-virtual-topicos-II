@@ -1,0 +1,92 @@
+name: Backend CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: ticketera_core_test
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d ticketera_core_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ticketera_core_test
+      JWT_SECRET_KEY: github-actions-only-test-secret
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: python -m pip install -r requirements.txt
+        working-directory: backend
+
+      - name: Create isolated service databases
+        run: |
+          python - <<'PY'
+          import psycopg
+          from psycopg import sql
+
+          with psycopg.connect(
+              "postgresql://postgres:postgres@localhost:5432/postgres",
+              autocommit=True,
+          ) as connection:
+              for database in (
+                  "ticketera_gateway_test",
+                  "ticketera_catalogo_test",
+                  "ticketera_ventas_test",
+              ):
+                  connection.execute(
+                      sql.SQL("CREATE DATABASE {}").format(
+                          sql.Identifier(database)
+                      )
+                  )
+          PY
+        working-directory: backend
+
+      - name: Apply Core migration to empty database
+        run: python -m alembic upgrade head
+        working-directory: backend
+
+      - name: Apply Gateway migration to empty database
+        run: python -m alembic -c gateway/alembic.ini upgrade head
+        env:
+          GATEWAY_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ticketera_gateway_test
+        working-directory: backend
+
+      - name: Apply Catalog migration to empty database
+        run: python -m alembic -c catalogo/alembic.ini upgrade head
+        env:
+          CATALOGO_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ticketera_catalogo_test
+        working-directory: backend
+
+      - name: Apply Sales migration to empty database
+        run: python -m alembic -c ventas/alembic.ini upgrade head
+        env:
+          VENTAS_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/ticketera_ventas_test
+        working-directory: backend
+
+      - name: Run backend tests
+        run: python -m pytest -q
+        working-directory: backend

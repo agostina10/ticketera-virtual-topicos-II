@@ -1,8 +1,11 @@
 import os
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
+from sqlalchemy.exc import IntegrityError
+
+from .models import Asiento, Zona
 
 
 def obtener_ventas_database_url():
@@ -37,3 +40,132 @@ SessionLocal = sessionmaker(
 
 def conectar():
     return engine.connect()
+
+
+class InventarioConflictError(Exception):
+    pass
+
+
+def _normalizar_inventario(asientos, zonas):
+    asientos_normalizados = [nombre.strip() for nombre in asientos]
+    zonas_normalizadas = [
+        (zona.nombre.strip(), zona.capacidad)
+        for zona in zonas
+    ]
+
+    if any(not nombre for nombre in asientos_normalizados):
+        raise ValueError("Los nombres de asiento no pueden estar vacíos")
+    if len(asientos_normalizados) != len(set(asientos_normalizados)):
+        raise ValueError("No se permiten asientos duplicados")
+    if any(not nombre for nombre, _ in zonas_normalizadas):
+        raise ValueError("Los nombres de zona no pueden estar vacíos")
+    if len({nombre for nombre, _ in zonas_normalizadas}) != len(zonas_normalizadas):
+        raise ValueError("No se permiten zonas duplicadas")
+    if not asientos_normalizados and not zonas_normalizadas:
+        raise ValueError("El inventario debe incluir asientos o zonas")
+
+    return asientos_normalizados, zonas_normalizadas
+
+
+def _inventario_coincide(session, evento_id, asientos, zonas):
+    asientos_existentes = session.execute(
+        select(Asiento.nombre).where(Asiento.evento_id == evento_id)
+    ).scalars().all()
+    zonas_existentes = session.execute(
+        select(Zona.nombre, Zona.disponibilidad_total)
+        .where(Zona.evento_id == evento_id)
+    ).all()
+
+    if not asientos_existentes and not zonas_existentes:
+        return False
+
+    return (
+        sorted(asientos_existentes) == sorted(asientos)
+        and sorted(
+            (zona.nombre, zona.disponibilidad_total)
+            for zona in zonas_existentes
+        ) == sorted(zonas)
+    )
+
+
+def registrar_inventario_evento(evento_id, asientos, zonas):
+    asientos_normalizados, zonas_normalizadas = _normalizar_inventario(
+        asientos,
+        zonas,
+    )
+
+    try:
+        with SessionLocal.begin() as session:
+            if _inventario_coincide(
+                session,
+                evento_id,
+                asientos_normalizados,
+                zonas_normalizadas,
+            ):
+                return "idempotente"
+
+            asientos_existentes = session.execute(
+                select(Asiento.id).where(Asiento.evento_id == evento_id)
+            ).first()
+            zonas_existentes = session.execute(
+                select(Zona.id).where(Zona.evento_id == evento_id)
+            ).first()
+            if asientos_existentes or zonas_existentes:
+                raise InventarioConflictError(
+                    "El inventario existente tiene contenido diferente"
+                )
+
+            for nombre in asientos_normalizados:
+                session.add(
+                    Asiento(
+                        evento_id=evento_id,
+                        nombre=nombre,
+                        estado="disponible",
+                    )
+                )
+
+            for nombre, capacidad in zonas_normalizadas:
+                session.add(
+                    Zona(
+                        evento_id=evento_id,
+                        nombre=nombre,
+                        disponibilidad_total=capacidad,
+                        disponible=capacidad,
+                    )
+                )
+    except IntegrityError as error:
+        with SessionLocal() as session:
+            if _inventario_coincide(
+                session,
+                evento_id,
+                asientos_normalizados,
+                zonas_normalizadas,
+            ):
+                return "idempotente"
+        raise InventarioConflictError(
+            "El inventario del evento ya existe con contenido diferente"
+        ) from error
+
+    return "creado"
+
+
+def consultar_inventario_disponible(evento_id):
+    with SessionLocal() as session:
+        asiento = session.execute(
+            select(Asiento.id)
+            .where(
+                Asiento.evento_id == evento_id,
+                Asiento.estado == "disponible",
+            )
+            .limit(1)
+        ).first()
+        zona = session.execute(
+            select(Zona.id)
+            .where(
+                Zona.evento_id == evento_id,
+                Zona.disponible > 0,
+            )
+            .limit(1)
+        ).first()
+
+        return asiento is not None or zona is not None

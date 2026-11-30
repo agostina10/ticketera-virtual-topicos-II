@@ -1,8 +1,18 @@
 import importlib
+import os
+from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
+from threading import Barrier, Lock, get_ident
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event as sqlalchemy_event
+from sqlalchemy import func, select, text
+from sqlalchemy.engine import make_url
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
 
 
 class FakeResult:
@@ -102,6 +112,58 @@ def ventas(monkeypatch):
 
     with TestClient(main.app) as client:
         yield client, main, factory, validaciones
+
+
+@pytest.fixture
+def ventas_database(ventas, monkeypatch):
+    client, main, _, _ = ventas
+    database = importlib.import_module("ventas.database")
+    models = importlib.import_module("ventas.models")
+    test_engine = create_engine(
+        "sqlite+pysqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    models.Base.metadata.create_all(test_engine)
+    test_session = sessionmaker(
+        bind=test_engine,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+    monkeypatch.setattr(database, "SessionLocal", test_session)
+
+    yield client, main, test_session, models
+
+    test_engine.dispose()
+
+
+@pytest.fixture
+def ventas_postgresql(ventas, monkeypatch):
+    client, main, _, _ = ventas
+    database_url = (
+        os.environ.get("DATABASE_URL")
+        or os.environ.get("VENTAS_DATABASE_URL")
+    )
+    if not database_url or make_url(database_url).get_backend_name() != "postgresql":
+        pytest.skip("Se requiere una URL PostgreSQL para la integración de Ventas")
+
+    test_engine = create_engine(database_url, pool_pre_ping=True)
+    with test_engine.connect() as connection:
+        connection.execute(text("SELECT 1"))
+
+    session_factory = sessionmaker(
+        bind=test_engine,
+        autoflush=False,
+        expire_on_commit=False,
+    )
+    database = importlib.import_module("ventas.database")
+    monkeypatch.setattr(main, "SessionLocal", session_factory)
+    monkeypatch.setattr(database, "SessionLocal", session_factory)
+    monkeypatch.setattr(main, "validar_evento_publicado", lambda *_: None)
+
+    yield client, main, test_engine
+
+    test_engine.dispose()
 
 
 def crear_token(rol="cliente", cliente_id=42):
@@ -381,3 +443,577 @@ def test_catalogo_client_convierte_timeout_en_error_explicito(monkeypatch):
 
     with pytest.raises(catalogo_client.CatalogoTimeoutError):
         catalogo_client.validar_evento_publicado(13, "jwt-de-prueba")
+
+
+def test_registro_inventario_acepta_reintento_igual_y_no_duplica(
+    ventas_database,
+):
+    client, _, session_factory, models = ventas_database
+    body = {
+        "asientos": [" A1 "],
+        "zonas": [{"nombre": " General ", "capacidad": 3}],
+    }
+    headers = {
+        "Authorization": f"Bearer {crear_token('event_owner')}",
+    }
+
+    inicial = client.post(
+        "/interno/eventos/51/inventario",
+        headers=headers,
+        json=body,
+    )
+    repetida = client.post(
+        "/interno/eventos/51/inventario",
+        headers=headers,
+        json=body,
+    )
+
+    assert inicial.status_code == 201
+    assert repetida.status_code == 200
+    with session_factory() as session:
+        assert session.scalar(
+            select(func.count()).select_from(models.Asiento)
+        ) == 1
+        assert session.scalar(
+            select(func.count()).select_from(models.Zona)
+        ) == 1
+
+
+def test_registro_inventario_rechaza_contenido_conflictivo_sin_modificarlo(
+    ventas_database,
+):
+    client, _, session_factory, models = ventas_database
+    headers = {
+        "Authorization": f"Bearer {crear_token('event_owner')}",
+    }
+    inicial = client.post(
+        "/interno/eventos/52/inventario",
+        headers=headers,
+        json={"asientos": ["A1"], "zonas": []},
+    )
+    conflictiva = client.post(
+        "/interno/eventos/52/inventario",
+        headers=headers,
+        json={"asientos": ["A2"], "zonas": []},
+    )
+
+    assert inicial.status_code == 201
+    assert conflictiva.status_code == 409
+    with session_factory() as session:
+        asientos = session.scalars(
+            select(models.Asiento.nombre)
+        ).all()
+    assert asientos == ["A1"]
+
+
+def test_inventario_vacio_no_se_registra_y_no_puede_publicarse(ventas_database):
+    client, _, session_factory, _ = ventas_database
+    headers = {
+        "Authorization": f"Bearer {crear_token('event_owner')}",
+    }
+
+    respuesta = client.post(
+        "/interno/eventos/53/inventario",
+        headers=headers,
+        json={"asientos": [], "zonas": []},
+    )
+    disponibilidad = client.get(
+        "/interno/eventos/53/inventario/disponible",
+        headers=headers,
+    )
+
+    assert respuesta.status_code == 422
+    assert disponibilidad.status_code == 200
+    assert disponibilidad.json() == {
+        "evento_id": 53,
+        "disponible": False,
+    }
+
+
+def test_ventas_confirma_inventario_disponible(ventas_database):
+    client, _, _, _ = ventas_database
+    headers = {
+        "Authorization": f"Bearer {crear_token('event_owner')}",
+    }
+    registro = client.post(
+        "/interno/eventos/54/inventario",
+        headers=headers,
+        json={"asientos": [], "zonas": [{"nombre": "General", "capacidad": 1}]},
+    )
+
+    respuesta = client.get(
+        "/interno/eventos/54/inventario/disponible",
+        headers=headers,
+    )
+
+    assert registro.status_code == 201
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {
+        "evento_id": 54,
+        "disponible": True,
+    }
+
+
+def crear_datos_postgresql(engine, cantidad_clientes=2):
+    sufijo = uuid4().hex
+    with engine.begin() as connection:
+        organizador_id = connection.execute(
+            text("""
+                INSERT INTO usuarios (nombre, email, rol)
+                VALUES ('Organizador prueba', :email, 'event_owner')
+                RETURNING id
+            """),
+            {"email": f"owner-{sufijo}@test.invalid"},
+        ).scalar_one()
+        clientes = [
+            connection.execute(
+                text("""
+                    INSERT INTO usuarios (nombre, email, rol)
+                    VALUES (:nombre, :email, 'cliente')
+                    RETURNING id
+                """),
+                {
+                    "nombre": f"Cliente {indice}",
+                    "email": f"cliente-{indice}-{sufijo}@test.invalid",
+                },
+            ).scalar_one()
+            for indice in range(cantidad_clientes)
+        ]
+        evento_id = connection.execute(
+            text("""
+                INSERT INTO eventos (
+                    nombre,
+                    descripcion,
+                    fecha,
+                    lugar,
+                    organizador_id,
+                    estado
+                )
+                VALUES (
+                    'Evento de prueba',
+                    'Prueba de integración',
+                    '2027-01-01T20:00:00',
+                    'Teatro',
+                    :organizador_id,
+                    'publicado'
+                )
+                RETURNING id
+            """),
+            {"organizador_id": organizador_id},
+        ).scalar_one()
+
+    return organizador_id, clientes, evento_id, sufijo
+
+
+def registrar_inventario_postgresql(
+    client,
+    organizador_id,
+    evento_id,
+    asientos,
+    zonas,
+):
+    return client.post(
+        f"/interno/eventos/{evento_id}/inventario",
+        headers={
+            "Authorization": (
+                f"Bearer {crear_token('event_owner', organizador_id)}"
+            ),
+        },
+        json={"asientos": asientos, "zonas": zonas},
+    )
+
+
+def test_ventas_postgresql_concurrencia_evita_doble_venta_de_asiento(
+    ventas_postgresql,
+):
+    client, main, engine = ventas_postgresql
+    organizador_id, clientes, evento_id, sufijo = crear_datos_postgresql(engine)
+    nombre_asiento = f"Asiento-{sufijo}"
+    registro = registrar_inventario_postgresql(
+        client,
+        organizador_id,
+        evento_id,
+        [nombre_asiento],
+        [],
+    )
+    assert registro.status_code == 201
+
+    with engine.connect() as connection:
+        asiento_id = connection.execute(
+            text("""
+                SELECT id FROM asientos
+                WHERE evento_id = :evento_id AND nombre = :nombre
+            """),
+            {"evento_id": evento_id, "nombre": nombre_asiento},
+        ).scalar_one()
+
+    barrera = Barrier(2)
+
+    def comprar(cliente_id, indice):
+        with TestClient(main.app) as http_client:
+            barrera.wait(timeout=10)
+            return http_client.post(
+                "/compras",
+                headers={
+                    "Authorization": (
+                        f"Bearer {crear_token('cliente', cliente_id)}"
+                    ),
+                },
+                json={
+                    "operation_id": f"{sufijo}-asiento-{indice}",
+                    "evento_id": evento_id,
+                    "asiento_id": asiento_id,
+                },
+            )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        respuestas = list(executor.map(
+            lambda args: comprar(*args),
+            [(clientes[0], 1), (clientes[1], 2)],
+        ))
+
+    assert sorted(respuesta.status_code for respuesta in respuestas) == [201, 409]
+    with engine.connect() as connection:
+        cantidad = connection.execute(
+            text("SELECT COUNT(*) FROM compras WHERE evento_id = :evento_id"),
+            {"evento_id": evento_id},
+        ).scalar_one()
+        estado = connection.execute(
+            text("SELECT estado FROM asientos WHERE id = :asiento_id"),
+            {"asiento_id": asiento_id},
+        ).scalar_one()
+    assert cantidad == 1
+    assert estado == "vendido"
+
+
+def test_ventas_postgresql_replay_concurrente_devuelve_compra_existente(
+    ventas_postgresql,
+):
+    client, main, engine = ventas_postgresql
+    organizador_id, clientes, evento_id, sufijo = crear_datos_postgresql(
+        engine,
+        cantidad_clientes=1,
+    )
+    nombre_asiento = f"Asiento-{sufijo}"
+    registro = registrar_inventario_postgresql(
+        client,
+        organizador_id,
+        evento_id,
+        [nombre_asiento],
+        [],
+    )
+    assert registro.status_code == 201
+
+    with engine.connect() as connection:
+        asiento_id = connection.execute(
+            text("""
+                SELECT id FROM asientos
+                WHERE evento_id = :evento_id AND nombre = :nombre
+            """),
+            {"evento_id": evento_id, "nombre": nombre_asiento},
+        ).scalar_one()
+
+    operation_id = f"{sufijo}-concurrent-replay"
+    barrera = Barrier(2)
+    hilos_sincronizados = set()
+    lock = Lock()
+
+    def esperar_consultas_idempotentes(
+        connection,
+        cursor,
+        statement,
+        parameters,
+        context,
+        executemany,
+    ):
+        _ = connection, cursor, context, executemany
+        if (
+            "FROM compras" in statement
+            and isinstance(parameters, Mapping)
+            and parameters.get("operation_id") == operation_id
+        ):
+            with lock:
+                primer_consulta = get_ident() not in hilos_sincronizados
+                hilos_sincronizados.add(get_ident())
+            if primer_consulta:
+                barrera.wait(timeout=10)
+
+    sqlalchemy_event.listen(
+        engine,
+        "after_cursor_execute",
+        esperar_consultas_idempotentes,
+    )
+
+    def comprar():
+        with TestClient(main.app) as http_client:
+            return http_client.post(
+                "/compras",
+                headers={
+                    "Authorization": (
+                        f"Bearer {crear_token('cliente', clientes[0])}"
+                    ),
+                },
+                json={
+                    "operation_id": operation_id,
+                    "evento_id": evento_id,
+                    "asiento_id": asiento_id,
+                },
+            )
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            respuestas = list(executor.map(lambda _: comprar(), range(2)))
+    finally:
+        sqlalchemy_event.remove(
+            engine,
+            "after_cursor_execute",
+            esperar_consultas_idempotentes,
+        )
+
+    assert sorted(respuesta.status_code for respuesta in respuestas) == [200, 201]
+    ids_compra = {
+        respuesta.json()["compra"]["id"]
+        for respuesta in respuestas
+    }
+    assert len(ids_compra) == 1
+    assert sum(
+        respuesta.json()["compra"]["idempotente"] is True
+        for respuesta in respuestas
+    ) == 1
+
+
+def test_ventas_postgresql_concurrencia_no_agota_zona_dos_veces(
+    ventas_postgresql,
+):
+    client, main, engine = ventas_postgresql
+    organizador_id, clientes, evento_id, sufijo = crear_datos_postgresql(engine)
+    nombre_zona = f"Zona-{sufijo}"
+    registro = registrar_inventario_postgresql(
+        client,
+        organizador_id,
+        evento_id,
+        [],
+        [{"nombre": nombre_zona, "capacidad": 1}],
+    )
+    assert registro.status_code == 201
+
+    with engine.connect() as connection:
+        zona_id = connection.execute(
+            text("""
+                SELECT id FROM zonas
+                WHERE evento_id = :evento_id AND nombre = :nombre
+            """),
+            {"evento_id": evento_id, "nombre": nombre_zona},
+        ).scalar_one()
+
+    barrera = Barrier(2)
+
+    def comprar(cliente_id, indice):
+        with TestClient(main.app) as http_client:
+            barrera.wait(timeout=10)
+            return http_client.post(
+                "/compras",
+                headers={
+                    "Authorization": (
+                        f"Bearer {crear_token('cliente', cliente_id)}"
+                    ),
+                },
+                json={
+                    "operation_id": f"{sufijo}-zona-{indice}",
+                    "evento_id": evento_id,
+                    "zona_id": zona_id,
+                },
+            )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        respuestas = list(executor.map(
+            lambda args: comprar(*args),
+            [(clientes[0], 1), (clientes[1], 2)],
+        ))
+
+    assert sorted(respuesta.status_code for respuesta in respuestas) == [201, 409]
+    with engine.connect() as connection:
+        cantidad = connection.execute(
+            text("SELECT COUNT(*) FROM compras WHERE evento_id = :evento_id"),
+            {"evento_id": evento_id},
+        ).scalar_one()
+        disponible = connection.execute(
+            text("SELECT disponible FROM zonas WHERE id = :zona_id"),
+            {"zona_id": zona_id},
+        ).scalar_one()
+    assert cantidad == 1
+    assert disponible == 0
+
+
+def test_ventas_postgresql_idempotencia_y_conflicto_no_consumen_de_mas(
+    ventas_postgresql,
+):
+    client, _, engine = ventas_postgresql
+    organizador_id, clientes, evento_id, sufijo = crear_datos_postgresql(engine)
+    asientos = [f"Asiento-{sufijo}-1", f"Asiento-{sufijo}-2"]
+    registro = registrar_inventario_postgresql(
+        client,
+        organizador_id,
+        evento_id,
+        asientos,
+        [],
+    )
+    assert registro.status_code == 201
+
+    with engine.connect() as connection:
+        ids = connection.execute(
+            text("""
+                SELECT id, nombre FROM asientos
+                WHERE evento_id = :evento_id
+            """),
+            {"evento_id": evento_id},
+        ).all()
+    asiento_ids = {nombre: asiento_id for asiento_id, nombre in ids}
+    token_cliente = crear_token("cliente", clientes[0])
+    token_otro_cliente = crear_token("cliente", clientes[1])
+    operation_id = f"{sufijo}-replay"
+
+    def comprar(token, asiento_id):
+        return client.post(
+            "/compras",
+            headers={"Authorization": f"Bearer {token}"},
+            json={
+                "operation_id": operation_id,
+                "evento_id": evento_id,
+                "asiento_id": asiento_id,
+            },
+        )
+
+    original = comprar(token_cliente, asiento_ids[asientos[0]])
+    repetida = comprar(token_cliente, asiento_ids[asientos[0]])
+    conflicto = comprar(token_cliente, asiento_ids[asientos[1]])
+    otro_cliente = comprar(token_otro_cliente, asiento_ids[asientos[1]])
+
+    assert original.status_code == 201
+    assert repetida.status_code == 200
+    assert repetida.json()["compra"]["idempotente"] is True
+    assert repetida.json()["compra"]["id"] == original.json()["compra"]["id"]
+    assert conflicto.status_code == 409
+    assert otro_cliente.status_code == 201
+
+    with engine.connect() as connection:
+        compras = connection.execute(
+            text("SELECT COUNT(*) FROM compras WHERE evento_id = :evento_id"),
+            {"evento_id": evento_id},
+        ).scalar_one()
+        estados = connection.execute(
+            text("""
+                SELECT nombre, estado FROM asientos
+                WHERE evento_id = :evento_id
+            """),
+            {"evento_id": evento_id},
+        ).all()
+    assert compras == 2
+    assert {nombre: estado for nombre, estado in estados} == {
+        asientos[0]: "vendido",
+        asientos[1]: "vendido",
+    }
+
+
+def test_ventas_postgresql_error_de_unicidad_revierte_reserva_parcial(
+    ventas_postgresql,
+):
+    client, main, engine = ventas_postgresql
+    organizador_id, clientes, evento_id, sufijo = crear_datos_postgresql(
+        engine,
+        cantidad_clientes=1,
+    )
+    asientos = [f"Asiento-{sufijo}-1", f"Asiento-{sufijo}-2"]
+    registro = registrar_inventario_postgresql(
+        client,
+        organizador_id,
+        evento_id,
+        asientos,
+        [],
+    )
+    assert registro.status_code == 201
+
+    with engine.connect() as connection:
+        ids = connection.execute(
+            text("""
+                SELECT id, nombre FROM asientos
+                WHERE evento_id = :evento_id
+            """),
+            {"evento_id": evento_id},
+        ).all()
+    asiento_ids = {nombre: asiento_id for asiento_id, nombre in ids}
+    operation_id = f"{sufijo}-simultaneous-replay"
+    barrera = Barrier(2)
+    hilos_sincronizados = set()
+    lock = Lock()
+
+    def esperar_consultas_idempotentes(
+        connection,
+        cursor,
+        statement,
+        parameters,
+        context,
+        executemany,
+    ):
+        _ = connection, cursor, context, executemany
+        if (
+            "FROM compras" in statement
+            and isinstance(parameters, Mapping)
+            and parameters.get("operation_id") == operation_id
+        ):
+            with lock:
+                primer_consulta = get_ident() not in hilos_sincronizados
+                hilos_sincronizados.add(get_ident())
+            if primer_consulta:
+                barrera.wait(timeout=10)
+
+    sqlalchemy_event.listen(
+        engine,
+        "after_cursor_execute",
+        esperar_consultas_idempotentes,
+    )
+
+    def comprar(asiento_id):
+        with TestClient(main.app) as http_client:
+            return http_client.post(
+                "/compras",
+                headers={
+                    "Authorization": (
+                        f"Bearer {crear_token('cliente', clientes[0])}"
+                    ),
+                },
+                json={
+                    "operation_id": operation_id,
+                    "evento_id": evento_id,
+                    "asiento_id": asiento_id,
+                },
+            )
+
+    try:
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            respuestas = list(executor.map(
+                comprar,
+                [asiento_ids[asientos[0]], asiento_ids[asientos[1]]],
+            ))
+    finally:
+        sqlalchemy_event.remove(
+            engine,
+            "after_cursor_execute",
+            esperar_consultas_idempotentes,
+        )
+
+    assert sorted(respuesta.status_code for respuesta in respuestas) == [201, 409]
+    with engine.connect() as connection:
+        cantidad_compras = connection.execute(
+            text("SELECT COUNT(*) FROM compras WHERE evento_id = :evento_id"),
+            {"evento_id": evento_id},
+        ).scalar_one()
+        estados = connection.execute(
+            text("""
+                SELECT nombre, estado FROM asientos
+                WHERE evento_id = :evento_id
+            """),
+            {"evento_id": evento_id},
+        ).all()
+    assert cantidad_compras == 1
+    assert sorted(estado for _, estado in estados) == ["disponible", "vendido"]

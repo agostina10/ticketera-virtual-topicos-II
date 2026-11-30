@@ -1,6 +1,6 @@
 import os
 
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, delete, select, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
@@ -75,3 +75,59 @@ def consultar_publicacion_evento(evento_id):
             "evento_id": evento.id,
             "publicado": evento.estado == "publicado",
         }
+
+
+def es_borrador_del_organizador(evento_id, organizador_id):
+    with SessionLocal() as session:
+        return session.execute(
+            select(Evento.id).where(
+                Evento.id == evento_id,
+                Evento.organizador_id == organizador_id,
+                Evento.estado == "borrador",
+            )
+        ).first() is not None
+
+
+def guardar_evento(nombre, descripcion, fecha, lugar, organizador_id):
+    with SessionLocal.begin() as session:
+        evento = Evento(
+            nombre=nombre,
+            descripcion=descripcion,
+            fecha=fecha,
+            lugar=lugar,
+            organizador_id=organizador_id,
+            estado="borrador"
+        )
+
+        session.add(evento)
+        session.flush()
+
+        return evento.id
+
+
+def publicar_evento(evento_id, organizador_id):
+    with SessionLocal.begin() as session:
+        resultado = session.execute(
+            update(Evento)
+            .where(
+                Evento.id == evento_id,
+                Evento.organizador_id == organizador_id,
+                Evento.estado == "borrador",
+            )
+            .values(estado="publicado")
+        )
+
+        return resultado.rowcount == 1
+
+
+def eliminar_evento_borrador(evento_id, organizador_id):
+    with SessionLocal.begin() as session:
+        resultado = session.execute(
+            delete(Evento).where(
+                Evento.id == evento_id,
+                Evento.organizador_id == organizador_id,
+                Evento.estado == "borrador",
+            )
+        )
+
+        return resultado.rowcount == 1

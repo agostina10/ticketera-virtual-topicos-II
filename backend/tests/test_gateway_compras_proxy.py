@@ -1,6 +1,8 @@
 import importlib
+from datetime import datetime, timedelta, timezone
 
 import httpx
+import jwt
 import pytest
 from fastapi.testclient import TestClient
 
@@ -256,4 +258,39 @@ def test_proxy_rechaza_jwt_invalido_sin_contactar_ventas(
     )
 
     assert respuesta.status_code == 401
+    assert solicitudes == []
+
+
+def test_proxy_rechaza_jwt_vencido_sin_contactar_ventas(
+    gateway,
+    monkeypatch,
+):
+    client, module = gateway
+    solicitudes = instalar_cliente_http(
+        monkeypatch,
+        module,
+        respuesta=(201, {}),
+    )
+    token_vencido = jwt.encode(
+        {
+            "sub": "42",
+            "rol": "cliente",
+            "exp": datetime.now(timezone.utc) - timedelta(minutes=1),
+        },
+        "clave-secreta-de-prueba-con-longitud-suficiente",
+        algorithm="HS256",
+    )
+
+    respuesta = client.post(
+        "/compras",
+        headers={"Authorization": f"Bearer {token_vencido}"},
+        json={
+            "operation_id": "op-expired",
+            "evento_id": 25,
+            "asiento_id": 38,
+        },
+    )
+
+    assert respuesta.status_code == 401
+    assert respuesta.json()["detail"] == "Token inválido o vencido"
     assert solicitudes == []

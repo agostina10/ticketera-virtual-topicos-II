@@ -54,3 +54,15 @@ def buscar_usuario_por_email(email):
         ).first()
 
         return tuple(usuario) if usuario else None
+
+
+def guardar_usuario(nombre, email, rol, contrasena_hash):
+    with SessionLocal.begin() as session:
+        session.add(
+            Usuario(
+                nombre=nombre,
+                email=email,
+                rol=rol,
+                contrasena_hash=contrasena_hash,
+            )
+        )
