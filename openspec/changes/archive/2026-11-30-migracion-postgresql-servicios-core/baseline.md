@@ -103,3 +103,7 @@ La integración entre servicios con bases independientes queda comprobada para e
 ### Logging HTTP y CI
 
 El middleware HTTP compartido está aplicado a Gateway, Catálogo y Ventas; sus cinco pruebas focalizadas pasaron en la validación previa. El workflow `.github/workflows/backend.yml` define PostgreSQL efímero, migración Core existente y suite backend; el YAML y la estructura esperada se validaron localmente. No se ha ejecutado el job en GitHub Actions, por lo que su resultado alojado sigue pendiente.
+
+### Evidencia posterior de GitHub Actions (2026-11-30)
+
+La ejecución [Backend CI #1](https://github.com/agostina10/ticketera-virtual-topicos-II/actions/runs/46335468926), disparada por el push del commit `f0f586d13cc9d0a3f989f147e91603d74e2f8807` en `feature/etapa-1-core`, terminó con éxito. El job creó tres bases de servicio vacías dentro de PostgreSQL 16 efímero; la base Core también inició vacía. Los logs confirman `alembic upgrade head` correcto para Core (`099b7437a406`), Gateway (`0001_gateway_schema`), Catálogo (`0001_catalogo_schema`) y Ventas (`0001_ventas_schema`). Después, `pytest -q` finalizó con **129 aprobadas, 0 fallidas, 0 omitidas y 1 advertencia** en 17.54 segundos. La advertencia corresponde a deprecación de Starlette/httpx. Esta ejecución reemplaza la afirmación histórica inmediatamente anterior de que no constaba una ejecución alojada; no se repitieron pruebas locales ni se tocaron las bases actuales.

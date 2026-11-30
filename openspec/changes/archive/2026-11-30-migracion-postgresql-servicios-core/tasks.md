@@ -5,7 +5,7 @@
 - [x] 1.1 Capturar contratos y resultados de las pruebas actuales; documentar qué SQLite es la fuente y registrar sus hash, tablas, conteos e integridad en un reporte sin valores personales.
 - [x] 1.2 Añadir configuración PostgreSQL por entorno y dependencias SQLAlchemy, Alembic y driver; verificar instalación y conexión al PostgreSQL de desarrollo.
 - [x] 1.3 Crear modelos SQLAlchemy para el esquema Core transitorio y verificar constraints de usuarios, eventos, asientos, zonas y compras con pruebas sobre PostgreSQL.
-- [ ] 1.4 Verificar `upgrade head` del Core desde una base PostgreSQL vacía y validar el esquema resultante. El workflow configura esta comprobación; queda pendiente hasta una ejecución exitosa de GitHub Actions.
+- [x] 1.4 Verificar `upgrade head` del Core desde una base PostgreSQL vacía y validar el esquema resultante. Verificada en GitHub Actions, ejecución 46335468926: la revisión `099b7437a406` se aplicó correctamente.
 - [x] 1.5 Cambiar los repositorios del monolito a sesiones SQLAlchemy/PostgreSQL sin cambiar rutas públicas; verificar la suite existente y pruebas de contrato HTTP.
 
 ## Tareas retiradas del alcance de Etapa I (no ejecutadas)
@@ -16,7 +16,7 @@
 
 ## 3. Extracción del Gateway
 
-- [ ] 3.1 Verificar `upgrade head` de Gateway desde una base PostgreSQL vacía. El workflow configura esta comprobación; queda pendiente hasta una ejecución exitosa de GitHub Actions.
+- [x] 3.1 Verificar `upgrade head` de Gateway desde una base PostgreSQL vacía. Verificada en GitHub Actions, ejecución 46335468926: la revisión `0001_gateway_schema` se aplicó correctamente.
 - [x] 3.2 Mover JWT, autenticación y autorización al Gateway; probar tokens válidos, inválidos, expirados y acceso según rol.
 - [x] 3.3 Mantener rutas, métodos, payloads, respuestas y códigos públicos existentes mediante Gateway; verificar contratos de autenticación, eventos y compras.
 - [x] 3.4 Añadir manejo de timeout y servicio upstream no disponible en Gateway; probar respuestas de error explícitas sin éxito falso.
@@ -24,7 +24,7 @@
 ## 4. Extracción de Catálogo y Ventas
 
 - [x] 4.1 Crear Catálogo como aplicación FastAPI con su base, modelos y migraciones Alembic; verificar creación, publicación y listado de eventos mediante pruebas de servicio.
-- [ ] 4.2 Verificar `upgrade head` de Ventas desde una base PostgreSQL vacía y sus constraints. El workflow configura esta comprobación; queda pendiente hasta una ejecución exitosa de GitHub Actions.
+- [x] 4.2 Verificar `upgrade head` de Ventas desde una base PostgreSQL vacía y sus constraints. Verificada en GitHub Actions, ejecución 46335468926: la revisión `0001_ventas_schema` se aplicó correctamente.
 - [x] 4.3 Mover el inventario de asientos y zonas a Ventas y hacer idempotente la provisión por event_id; probar registro idéntico repetido y rechazo de contenido conflictivo.
 - [x] 4.4 Coordinar desde Gateway la creación del borrador y la provisión de inventario; probar compensación ante fallo de Ventas y que el evento nunca quede publicado sin inventario.
 - [x] 4.5 Implementar confirmación de publicación Catálogo→Ventas y conservar ownership de event_owner; probar inventario ausente, upstream caído y publicación válida.
@@ -35,7 +35,7 @@
 
 ## 5. Operación integrada y documentación
 
-- [ ] 5.1 Verificar `upgrade head` desde bases PostgreSQL vacías para Gateway, Catálogo y Ventas. El workflow configura estas comprobaciones; quedan pendientes hasta una ejecución exitosa de GitHub Actions.
+- [x] 5.1 Verificar `upgrade head` desde bases PostgreSQL vacías para Gateway, Catálogo y Ventas. Verificada en GitHub Actions, ejecución 46335468926: las revisiones `0001_gateway_schema`, `0001_catalogo_schema` y `0001_ventas_schema` se aplicaron correctamente.
 - [x] 5.3 Levantar Gateway, Catálogo, Ventas y PostgreSQL con la configuración documentada; verificar integración y contratos públicos en el entorno local reproducible.
 - [x] 5.4 Ejecutar y registrar la suite completa: 129 aprobadas, 0 fallidas y 0 omitidas. La ejecución incluyó pruebas PostgreSQL, SQLite en memoria y dobles, sin subtotal exacto por backend; pudo dejar filas sintéticas en las bases configuradas. No equivale a verificar migraciones desde bases vacías.
 - [x] 5.5 Actualizar README y CONTRIBUTE con la configuración, ejecución de servicios, pruebas aisladas, CI y exclusión de importación histórica; revisar su coherencia con el alcance definitivo de Etapa I. No se afirma una instalación limpia, que no se ejecutó.
@@ -64,6 +64,14 @@
 - Suite completa ejecutada con `.env`: 129 aprobadas, 0 fallidas, 0 omitidas y una advertencia de deprecación Starlette/httpx. Las pruebas PostgreSQL pueden dejar filas sintéticas en `ticketera_db`; no se eliminó ningún dato.
 - El middleware reutilizable de logs HTTP y el workflow GitHub Actions con PostgreSQL efímero están implementados; sus pruebas focalizadas y la validación local del YAML pasaron en la ejecución previa. No consta una ejecución alojada del workflow.
 - En esta instantánea histórica, 5.3 queda verificada, mientras la importación y las verificaciones desde bases vacías permanecían pendientes.
+
+## Evidencia de GitHub Actions (2026-11-30)
+
+- Workflow: [Backend CI, ejecución 1](https://github.com/agostina10/ticketera-virtual-topicos-II/actions/runs/46335468926), commit `f0f586d13cc9d0a3f989f147e91603d74e2f8807`, rama `feature/etapa-1-core`; job `backend-tests` finalizó con `success`.
+- PostgreSQL 16 fue efímero para el job. Core partió de la base vacía `ticketera_core_test`; el paso de CI creó `ticketera_gateway_test`, `ticketera_catalogo_test` y `ticketera_ventas_test` vacías.
+- Los cuatro pasos de Alembic finalizaron correctamente: Core `099b7437a406`, Gateway `0001_gateway_schema`, Catálogo `0001_catalogo_schema` y Ventas `0001_ventas_schema`.
+- La suite del backend reportó `129 passed, 1 warning in 17.54s`; no hubo fallos ni pruebas omitidas. La advertencia fue deprecación de Starlette/httpx.
+- Esta evidencia actualiza el registro histórico anterior que indicaba que el workflow aún no tenía una ejecución alojada. No se repitieron pruebas localmente ni se accedió a las bases de desarrollo.
 
 ## Estado tras ajustar el alcance (2026-11-29)
 
