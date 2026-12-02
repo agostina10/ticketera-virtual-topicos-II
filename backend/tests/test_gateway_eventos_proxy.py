@@ -164,17 +164,25 @@ def test_listado_de_eventos_se_enruta_y_conserva_el_contrato(
             _ = args
             return False
 
-        def get(self, url):
-            solicitudes.append(url)
-            return FakeResponse(200, contenido)
+        def get(self, url, params=None):
+            solicitudes.append((url, params))
+            if url == "http://catalogo.test/eventos":
+                return FakeResponse(200, contenido)
+            return FakeResponse(200, {"disponibilidad": {"71": True}})
 
     monkeypatch.setattr(module.httpx, "Client", FakeClient)
 
     respuesta = client.get("/eventos")
 
     assert respuesta.status_code == 200
-    assert respuesta.json() == contenido
-    assert solicitudes == ["http://catalogo.test/eventos"]
+    assert respuesta.json() == {
+        "total": 1,
+        "eventos": [{"id": 71, "nombre": "Concierto", "disponible": True}],
+    }
+    assert solicitudes == [
+        ("http://catalogo.test/eventos", None),
+        ("http://ventas.test/eventos/disponibilidad", {"ids": [71]}),
+    ]
 
 
 def test_fallo_de_ventas_compensa_el_borrador(gateway, monkeypatch):

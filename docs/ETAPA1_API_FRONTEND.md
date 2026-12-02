@@ -82,17 +82,50 @@ Los comandos aplicados (y seguros de repetir con Alembic) fueron:
 
 Gateway y Catálogo quedaron en sus revisiones `0002`; Ventas permanece en `0001`. No ejecutar `downgrade` ni limpiar bases existentes.
 
-## Seed de eventos aplicado
+## Seed de eventos de demostración
+
+El seed contiene 35 eventos: conserva los 15 anteriores e incorpora 20 afiches
+nuevos. Usa `(nombre, fecha)` como clave, inserta solo eventos faltantes y
+registra su inventario sin reemplazar metadatos, disponibilidad ni compras
+preexistentes. Los eventos nuevos se publican después de confirmar inventario.
+Un inventario conflictivo o un error se informa y detiene la ejecución.
+
+**Ejecutar únicamente con `backend/.env.test`.** No cargar `.env`, no ejecutar
+migraciones como parte del seed y no apuntar a bases actuales. Desde PowerShell:
 
 ```powershell
-.\.venv\Scripts\python.exe -c "from catalogo.seed_eventos import cargar_eventos; print(cargar_eventos())"
+Set-Location "C:\Users\Win10 1909\Documents\TOPICOSDOS.ING\backend"
+Get-Content .env.test | ForEach-Object {
+    if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
+        $null = Set-Item "Env:$($matches[1])" $matches[2].Trim().Trim('"').Trim("'")
+    }
+}
+$destinos = & .\.venv\Scripts\python.exe -c "import os; from sqlalchemy.engine import make_url; nombres = ('CATALOGO_DATABASE_URL', 'VENTAS_DATABASE_URL'); urls = [make_url(os.environ[nombre]) for nombre in nombres]; assert all(url.get_backend_name() == 'postgresql' for url in urls), 'Se requieren bases PostgreSQL'; print('|'.join(url.database for url in urls))"
+if ($LASTEXITCODE -ne 0) { throw "No se pudieron validar las bases del seed." }
+if ($destinos -ne "ticketera_catalogo_test|ticketera_ventas_test") {
+    throw "El seed se cancela: las URLs no apuntan a las bases aisladas autorizadas."
+}
+.\.venv\Scripts\python.exe -m catalogo.seed_eventos
 ```
 
-El seed usa nombre y fecha como clave natural, crea cada evento como borrador, registra su inventario en Ventas y solo entonces lo publica. Los fallos de Ventas se propagan; no hay excepciones ignoradas. La repetición verificada devolvió cero creados y 15 conservados. No elimina eventos, asientos, zonas ni compras.
+La comprobación imprime solamente los nombres de las bases, nunca URLs ni
+credenciales. El comando requiere que estén instaladas las dependencias del
+backend. El seed escribe directamente en Catálogo y Ventas mediante sus URLs
+separadas; no requiere que los servidores estén ejecutándose.
 
-Los horarios y lugares que aparecen en la tabla son datos de demostración: los afiches no los indican. Títulos, ciudades, categorías y fechas sí fueron contrastados visualmente con los PNG.
+La ejecución ya verificada en las bases aisladas creó 20 eventos y conservó
+15 en la primera pasada; la segunda creó cero y conservó 35. Ambas prepararon
+inventario para los 35. No se eliminaron ni modificaron filas preexistentes y
+las compras existentes permanecieron idénticas. Los horarios y lugares son
+datos ficticios de demostración; títulos, ciudades, categorías y fechas se
+contrastaron con los afiches de `mockups/imagenes/`.
 
-## Seed verificado
+El catálogo público incluye todos los eventos publicados y añade el campo
+booleano `disponible`, consultado en forma agrupada a Ventas. Los agotados
+siguen visibles en catálogo y detalle, pero no permiten iniciar una compra.
+Los afiches se muestran completos, respetando su proporción.
+
+## Datos de demostración
 
 | Nombre | Ciudad | Categoría | Fecha | Precio |
 |---|---|---|---|---:|
@@ -111,6 +144,26 @@ Los horarios y lugares que aparecen en la tabla son datos de demostración: los 
 | Sinfonía de medianoche | La Plata | Música | 13/3/2027 | 350 |
 | Tango entre luces | CABA | Tango | 30/5/2027 | 410 |
 | Verano a puro rock | Mar del Plata | Rock | 3/4/2027 | 470 |
+| Ritmos de Buenos Aires | CABA | Música en vivo | 20/3/2027 | 390 |
+| Jazz en la ciudad | CABA | Jazz | 27/3/2027 | 350 |
+| Rock urbano | CABA | Rock | 3/4/2027 | 450 |
+| Festival de las luces | CABA | Festivales | 10/4/2027 | 480 |
+| Entre acordes | La Plata | Música en vivo | 17/4/2027 | 320 |
+| Noches de jazz | La Plata | Jazz | 24/4/2027 | 280 |
+| Rock bajo el cielo | La Plata | Rock | 1/5/2027 | 420 |
+| Festival de primavera | La Plata | Festivales | 8/5/2027 | 350 |
+| Melodías serranas | Córdoba | Música en vivo | 15/5/2027 | 300 |
+| Jazz entre montañas | Córdoba | Jazz | 22/5/2027 | 380 |
+| Ecos del rock | Córdoba | Rock | 29/5/2027 | 450 |
+| Festival de las sierras | Córdoba | Festivales | 5/6/2027 | 490 |
+| Canciones frente al mar | Mar del Plata | Música en vivo | 12/6/2027 | 350 |
+| Jazz al atardecer | Mar del Plata | Jazz | 19/6/2027 | 320 |
+| Rock en la costa | Mar del Plata | Rock | 26/6/2027 | 430 |
+| Festival del mar | Mar del Plata | Festivales | 3/7/2027 | 500 |
+| Una noche de canciones | Villa Carlos Paz | Música en vivo | 10/7/2027 | 250 |
+| Jazz junto al lago | Villa Carlos Paz | Jazz | 17/7/2027 | 290 |
+| Guitarras en vivo | Villa Carlos Paz | Rock | 24/7/2027 | 400 |
+| Festival de verano | Villa Carlos Paz | Festivales | 31/7/2027 | 450 |
 
 Ejecutar la prevalidación:
 
@@ -152,7 +205,7 @@ La regresión aislada fue `121 passed, 2 deselected`. Se excluyen las pruebas he
 | POST | `/password-recovery/request` | Solicitar recuperación |
 | POST | `/password-recovery/reset` | Restablecer contraseña |
 | POST | `/logout` | Cierre de sesión |
-| GET | `/eventos` | Catálogo con filtros opcionales |
+| GET | `/eventos` | Eventos publicados, filtros y disponibilidad actual |
 | GET | `/eventos/{id}` | Detalle público |
 | GET | `/eventos/{id}/inventario` | Asientos y zonas |
 | POST | `/eventos` | Crear borrador como organizador o administrador |

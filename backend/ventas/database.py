@@ -171,6 +171,35 @@ def consultar_inventario_disponible(evento_id):
         return asiento is not None or zona is not None
 
 
+def consultar_disponibilidad_eventos(evento_ids):
+    ids = set(evento_ids)
+    if not ids:
+        return {}
+
+    with SessionLocal() as session:
+        eventos_con_asientos = set(session.scalars(
+            select(Asiento.evento_id)
+            .where(
+                Asiento.evento_id.in_(ids),
+                Asiento.estado == "disponible",
+            )
+            .distinct()
+        ).all())
+        eventos_con_zonas = set(session.scalars(
+            select(Zona.evento_id)
+            .where(
+                Zona.evento_id.in_(ids),
+                Zona.disponible > 0,
+            )
+            .distinct()
+        ).all())
+
+    return {
+        evento_id: evento_id in eventos_con_asientos or evento_id in eventos_con_zonas
+        for evento_id in ids
+    }
+
+
 def consultar_inventario_evento(evento_id):
     with SessionLocal() as session:
         asientos = session.execute(

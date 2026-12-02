@@ -206,6 +206,41 @@ def test_inventario_publico_muestra_asientos_y_zonas(ventas_database):
     assert respuesta.json()["zonas"][0]["disponible"] == 3
 
 
+def test_disponibilidad_agrupada_distingue_eventos_agotados(ventas_database):
+    client, _, session_factory, models = ventas_database
+    from app.eventos import ZonaCapacidad
+
+    database = importlib.import_module("ventas.database")
+    database.registrar_inventario_evento(81, ["A1"], [])
+    database.registrar_inventario_evento(
+        82,
+        ["A1"],
+        [ZonaCapacidad(nombre="General", capacidad=1)],
+    )
+
+    with session_factory.begin() as session:
+        session.query(models.Asiento).filter_by(evento_id=82).update(
+            {models.Asiento.estado: "vendido"}
+        )
+        session.query(models.Zona).filter_by(evento_id=82).update(
+            {models.Zona.disponible: 0}
+        )
+
+    respuesta = client.get(
+        "/eventos/disponibilidad",
+        params={"ids": [81, 82, 83]},
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {
+        "disponibilidad": {
+            "81": True,
+            "82": False,
+            "83": False,
+        }
+    }
+
+
 def test_historial_privado_acepta_cliente_y_rechaza_otro_rol(ventas_database):
     client, main, _, _ = ventas_database
     token_cliente = crear_token("cliente", 42)

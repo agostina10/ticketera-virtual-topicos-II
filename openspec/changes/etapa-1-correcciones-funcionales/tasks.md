@@ -63,15 +63,15 @@
 ## 7. Catálogo, filtros y eventos de demostración
 
 - [x] 7.1 Unificar el filtro de `Música` y `Música en vivo` preservando la etiqueta de cada afiche; verificar filtros de nombre, ciudad, categoría y fecha individuales y combinados.
-- [ ] 7.2 Incorporar los 20 eventos nuevos vinculados a sus PNG, con nombres, ciudades, categorías, fechas y precios cotejados; verificar la matriz contra los afiches.
-- [ ] 7.3 Asignar horarios, lugares y modalidades requeridos, preservando los 15 eventos anteriores; verificar las cinco zonas generales y los 15 inventarios numerados nuevos.
-- [ ] 7.4 Hacer el seed no destructivo e idempotente para los 35 eventos e inventarios; ejecutarlo dos veces en Catálogo/Ventas aislados y verificar cero duplicados, eliminaciones o cambios de compras existentes.
-- [ ] 7.5 Completar el catálogo dinámico y detalles para todos los eventos publicados, incluidos estados agotados; verificar disponibilidad y presentación de afiches con proporción intacta.
-- [ ] 7.6 Actualizar documentación de catálogo, datos de demostración y ejecución segura del seed; verificar comandos contra `.env.test`.
+- [x] 7.2 Incorporar los 20 eventos nuevos vinculados a sus PNG, con nombres, ciudades, categorías, fechas y precios cotejados; verificar la matriz contra los afiches.
+- [x] 7.3 Asignar horarios, lugares y modalidades requeridos, preservando los 15 eventos anteriores; verificar las cinco zonas generales y los 15 inventarios numerados nuevos.
+- [x] 7.4 Hacer el seed no destructivo e idempotente para los 35 eventos e inventarios; ejecutarlo dos veces en Catálogo/Ventas aislados y verificar cero duplicados, eliminaciones o cambios de compras existentes.
+- [x] 7.5 Completar el catálogo dinámico y detalles para todos los eventos publicados, incluidos estados agotados; verificar disponibilidad y presentación de afiches con proporción intacta.
+- [x] 7.6 Actualizar documentación de catálogo, datos de demostración y ejecución segura del seed; verificar comandos contra `.env.test`.
 
 ## 8. Precios, inventario y compras atómicas en Ventas
 
-- [ ] 8.1 Inspeccionar en la base aislada el esquema y referencias de compras/asientos, preparar una migración aditiva para filas, precios y operaciones agrupadas, y verificar que no renombre ni elimine asientos ni pierda compras.
+- [x] 8.1 Inspeccionar en la base aislada el esquema y referencias de compras/asientos, preparar una migración aditiva para filas, precios y operaciones agrupadas, y verificar que no renombre ni elimine asientos ni pierda compras.
 - [ ] 8.2 Aplicar la migración solo en `ticketera_ventas_test` y probar backfill, restricciones, rollback y preservación de identificadores con datos históricos representativos.
 - [ ] 8.3 Persistir precios ARS 500/390/150 por fila y precio unitario para zonas generales; verificar que la API expone valores del backend y rechaza precios manipulados por el cliente.
 - [ ] 8.4 Implementar compra multi-asiento y cantidad general con consumo y registro en una transacción; verificar rollback total si falta cualquier asiento/unidad.

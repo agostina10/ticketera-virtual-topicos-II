@@ -429,24 +429,54 @@ def listar_eventos(
                 respuesta = cliente.get(f"{CATALOGO_URL}/eventos")
 
         respuesta.raise_for_status()
-        return respuesta.json()
+        contenido = respuesta.json()
+        if not isinstance(contenido, dict) or not isinstance(contenido.get("eventos"), list):
+            raise ValueError("El Catálogo devolvió una lista de eventos inválida")
+        eventos = contenido["eventos"]
+
+        if not eventos:
+            return contenido
+
+        ids = []
+        for evento in eventos:
+            if not isinstance(evento, dict) or not isinstance(evento.get("id"), int):
+                raise ValueError("El Catálogo devolvió un evento sin identificador válido")
+            ids.append(evento["id"])
+
+        with httpx.Client(timeout=5.0) as cliente:
+            respuesta_inventario = cliente.get(
+                f"{VENTAS_URL}/eventos/disponibilidad",
+                params={"ids": ids},
+            )
+        respuesta_inventario.raise_for_status()
+        disponibilidad = respuesta_inventario.json().get("disponibilidad")
+        if not isinstance(disponibilidad, dict):
+            raise ValueError("Ventas devolvió una disponibilidad inválida")
+
+        for evento in eventos:
+            clave = str(evento["id"])
+            if not isinstance(disponibilidad.get(clave), bool):
+                raise ValueError("Ventas no devolvió la disponibilidad de todos los eventos")
+            evento["disponible"] = disponibilidad[clave]
+
+        return contenido
 
     except httpx.TimeoutException:
         raise HTTPException(
             status_code=504,
-            detail="El servicio de Catálogo tardó demasiado en responder"
+            detail="Un servicio requerido tardó demasiado en responder"
         )
 
     except httpx.HTTPStatusError:
         raise HTTPException(
             status_code=503,
-            detail="El servicio de Catálogo devolvió un error"
+            detail="Un servicio requerido devolvió un error"
         )
 
-    except (httpx.RequestError, ValueError):
+    except (httpx.RequestError, ValueError, KeyError):
         raise HTTPException(
             status_code=503,
-            detail="El servicio de Catálogo no está disponible"
+            detail="No se pudo completar la consulta del catálogo y su disponibilidad"
         )
 
 

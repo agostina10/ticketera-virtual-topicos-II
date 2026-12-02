@@ -1,6 +1,6 @@
 
 import uvicorn
-from fastapi import Depends, FastAPI, HTTPException, Path, Response
+from fastapi import Depends, FastAPI, HTTPException, Path, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 
@@ -24,6 +24,7 @@ from .database import (
     InventarioConflictError,
     SessionLocal,
     consultar_compras_cliente,
+    consultar_disponibilidad_eventos,
     consultar_inventario_evento,
     consultar_inventario_disponible,
     registrar_inventario_evento,
@@ -48,6 +49,23 @@ def verificar_estado():
 @app.get("/eventos/{evento_id}/inventario")
 def obtener_inventario(evento_id: int = Path(gt=0)):
     return consultar_inventario_evento(evento_id)
+
+
+@app.get("/eventos/disponibilidad")
+def obtener_disponibilidad_eventos(ids: list[int] = Query(...)):
+    if not ids or len(ids) > 100 or any(evento_id <= 0 for evento_id in ids):
+        raise HTTPException(
+            status_code=422,
+            detail="Se requieren entre 1 y 100 identificadores de evento positivos",
+        )
+
+    disponibilidad = consultar_disponibilidad_eventos(ids)
+    return {
+        "disponibilidad": {
+            str(evento_id): disponible
+            for evento_id, disponible in disponibilidad.items()
+        }
+    }
 
 
 @app.get("/compras/mias")

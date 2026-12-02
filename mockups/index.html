@@ -107,8 +107,12 @@
         const respuesta = await fetch(`${API}/eventos?${params}`);
         if (!respuesta.ok) throw new Error("No se pudo cargar el catálogo");
         const datos = await respuesta.json();
+        if (!Array.isArray(datos.eventos) ||
+            datos.eventos.some(evento => typeof evento.disponible !== "boolean")) {
+          throw new Error("No se pudo consultar la disponibilidad de los eventos.");
+        }
         document.getElementById("event-count").textContent =
-          `${datos.total} evento${datos.total === 1 ? "" : "s"} disponible${datos.total === 1 ? "" : "s"}`;
+          `${datos.total} evento${datos.total === 1 ? "" : "s"} publicado${datos.total === 1 ? "" : "s"}`;
         if (!datos.eventos.length) {
           grid.innerHTML = "<p class=\"form-note\">No existen resultados para los filtros seleccionados.</p>";
           return;
@@ -120,6 +124,7 @@
             </div>
             <div class="event-card-body">
               <span class="pill">${evento.categoria}</span>
+              <span class="pill">${evento.disponible ? "Entradas disponibles" : "Entradas agotadas"}</span>
               <h3>${evento.nombre}</h3>
               <p>${evento.descripcion || ""}</p>
               <ul class="meta-list">
@@ -135,7 +140,7 @@
         `).join("");
       } catch (error) {
         grid.innerHTML = `<p class="form-note">${error.message}</p>`;
-        document.getElementById("event-count").textContent = "0 eventos disponibles";
+        document.getElementById("event-count").textContent = "Catálogo no disponible";
       }
     }
 

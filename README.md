@@ -63,6 +63,8 @@ Entregables
 
 Los mockups de la carpeta [`mockups/`](./mockups/) conservan la estética de la Ticketera. El catálogo, el registro, el inicio de sesión, las compras y las pantallas protegidas se conectan con las APIs locales; para probar esas funciones, inicia los servicios con `backend/.env.test` y sirve la carpeta con VS Code Live Server.
 
+La carga de los 35 eventos de demostración y su ejecución segura solo contra las bases aisladas está documentada en [`docs/ETAPA1_API_FRONTEND.md`](./docs/ETAPA1_API_FRONTEND.md#seed-de-eventos-de-demostración).
+
 Incluyen inicio de sesión y registro, eventos publicados, detalle y selección de entradas, historial, panel del organizador y administración. La navegación muestra opciones según el rol autenticado y el backend aplica los permisos; algunas pantallas de gestión conservan contenido demostrativo. No se procesan pagos reales.
 
 ## Backend: configuración local

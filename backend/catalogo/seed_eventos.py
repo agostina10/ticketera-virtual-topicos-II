@@ -263,6 +263,7 @@ def cargar_eventos():
 
     for datos in EVENTOS:
         capacidad = 24 if datos["modalidad"] == "numerada" else 100
+        evento_nuevo = False
         with session_factory.begin() as session:
             existente = session.execute(
                 select(Evento).where(
@@ -272,7 +273,7 @@ def cargar_eventos():
             ).scalars().first()
             if existente:
                 conservados += 1
-                evento = existente
+                evento_id = existente.id
             else:
                 evento = Evento(
                     nombre=datos["nombre"],
@@ -291,16 +292,8 @@ def cargar_eventos():
                 session.add(evento)
                 session.flush()
                 creados += 1
-
-            evento.descripcion = f"{datos['categoria']} en {datos['ciudad']}."
-            evento.lugar = datos["lugar"]
-            evento.ciudad = datos["ciudad"]
-            evento.categoria = datos["categoria"]
-            evento.precio = datos["precio"]
-            evento.imagen = datos["imagen"]
-            evento.capacidad = capacidad
-            evento.modalidad = datos["modalidad"]
-            evento_id = evento.id
+                evento_nuevo = True
+                evento_id = evento.id
 
         if datos["modalidad"] == "numerada":
             asientos = [f"A{numero}" for numero in range(1, capacidad + 1)]
@@ -314,13 +307,13 @@ def cargar_eventos():
         disponible = _hay_inventario_disponible(evento_id)
 
         if not disponible:
-            if evento.estado == "borrador":
+            if evento_nuevo:
                 raise RuntimeError(
                     f"El evento {datos['nombre']} no tiene inventario disponible."
                 )
             continue
 
-        if evento.estado == "borrador":
+        if evento_nuevo:
             with session_factory.begin() as session:
                 evento = session.get(Evento, evento_id)
                 if evento is not None and evento.estado == "borrador":

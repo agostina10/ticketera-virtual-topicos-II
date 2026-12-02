@@ -1,7 +1,13 @@
+from datetime import datetime
+from decimal import Decimal
+
 from sqlalchemy import (
     CheckConstraint,
+    DateTime,
     ForeignKey,
+    Index,
     Integer,
+    Numeric,
     Text,
     UniqueConstraint,
 )
@@ -18,6 +24,10 @@ class Asiento(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     evento_id: Mapped[int] = mapped_column(Integer, nullable=False)
     nombre: Mapped[str] = mapped_column(Text, nullable=False)
+    fila: Mapped[str | None] = mapped_column(Text)
+    posicion: Mapped[int | None] = mapped_column(Integer)
+    categoria: Mapped[str | None] = mapped_column(Text)
+    precio_unitario: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
     estado: Mapped[str] = mapped_column(
         Text,
         nullable=False,
@@ -35,6 +45,24 @@ class Asiento(Base):
             "estado IN ('disponible', 'vendido')",
             name="ck_asientos_estado"
         ),
+        CheckConstraint(
+            "fila IS NULL OR fila IN ('A', 'B', 'C')",
+            name="ck_asientos_fila"
+        ),
+        CheckConstraint(
+            "posicion IS NULL OR posicion BETWEEN 1 AND 8",
+            name="ck_asientos_posicion"
+        ),
+        CheckConstraint(
+            "precio_unitario IS NULL OR precio_unitario > 0",
+            name="ck_asientos_precio_positivo"
+        ),
+        UniqueConstraint(
+            "evento_id",
+            "fila",
+            "posicion",
+            name="uq_asientos_evento_fila_posicion"
+        ),
     )
 
 
@@ -49,8 +77,13 @@ class Zona(Base):
         nullable=False
     )
     disponible: Mapped[int] = mapped_column(Integer, nullable=False)
+    precio_unitario: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
 
     __table_args__ = (
+        CheckConstraint(
+            "precio_unitario IS NULL OR precio_unitario > 0",
+            name="ck_zonas_precio_positivo"
+        ),
         UniqueConstraint(
             "evento_id",
             "nombre",
@@ -67,6 +100,30 @@ class Zona(Base):
         CheckConstraint(
             "disponible <= disponibilidad_total",
             name="ck_zonas_disponible_no_supera_total"
+        ),
+    )
+
+
+class OperacionCompra(Base):
+    __tablename__ = "operaciones_compra"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    evento_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    cliente_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    operation_id: Mapped[str] = mapped_column(Text, nullable=False)
+    payload_hash: Mapped[str] = mapped_column(Text, nullable=False)
+    total: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    creada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        CheckConstraint(
+            "total IS NULL OR total >= 0",
+            name="ck_operaciones_compra_total_no_negativo"
+        ),
+        UniqueConstraint(
+            "cliente_id",
+            "operation_id",
+            name="uq_operaciones_compra_cliente_operation"
         ),
     )
 
@@ -90,13 +147,19 @@ class Compra(Base):
             name="fk_compras_zona_id_zonas"
         )
     )
+    operacion_id: Mapped[int | None] = mapped_column(
+        ForeignKey(
+            "operaciones_compra.id",
+            name="fk_compras_operacion_id_operaciones_compra"
+        )
+    )
     operation_id: Mapped[str] = mapped_column(Text, nullable=False)
+    precio_unitario: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
 
     __table_args__ = (
-        UniqueConstraint(
-            "cliente_id",
-            "operation_id",
-            name="uq_compras_cliente_operation"
+        CheckConstraint(
+            "precio_unitario IS NULL OR precio_unitario > 0",
+            name="ck_compras_precio_positivo"
         ),
         UniqueConstraint(
             "asiento_id",
@@ -112,5 +175,10 @@ class Compra(Base):
             "(tipo = 'no_numerada' AND zona_id IS NOT NULL "
             "AND asiento_id IS NULL)",
             name="ck_compras_selector_por_tipo"
+        ),
+        Index(
+            "ix_compras_cliente_operation",
+            "cliente_id",
+            "operation_id",
         ),
     )

@@ -490,6 +490,12 @@ button.button {
   color: var(--ink);
 }
 
+.event-poster {
+  width: 100%;
+  height: 280px;
+  object-fit: contain;
+}
+
 .event-detail-hero h1 {
   max-width: 650px;
 }
