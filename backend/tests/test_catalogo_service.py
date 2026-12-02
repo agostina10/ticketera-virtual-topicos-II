@@ -46,7 +46,9 @@ def crear_evento(
     session_factory,
     evento_id,
     fecha,
-    estado
+    estado,
+    categoria="Música en vivo",
+    ciudad="CABA",
 ):
     models = importlib.import_module("catalogo.models")
 
@@ -57,6 +59,8 @@ def crear_evento(
             descripcion=None,
             fecha=fecha,
             lugar="Teatro",
+            categoria=categoria,
+            ciudad=ciudad,
             organizador_id=17,
             estado=estado,
         ))
@@ -85,6 +89,12 @@ def test_get_eventos_conserva_contrato_y_solo_lista_publicados(catalogo):
                 "descripcion": None,
                 "fecha": "2026-01-01T20:00:00",
                 "lugar": "Teatro",
+                "ciudad": "CABA",
+                "categoria": "Música en vivo",
+                "precio": 150.0,
+                "imagen": None,
+                "capacidad": 100,
+                "modalidad": "numerada",
             },
             {
                 "id": 8,
@@ -92,9 +102,148 @@ def test_get_eventos_conserva_contrato_y_solo_lista_publicados(catalogo):
                 "descripcion": None,
                 "fecha": "2027-01-01T20:00:00",
                 "lugar": "Teatro",
+                "ciudad": "CABA",
+                "categoria": "Música en vivo",
+                "precio": 150.0,
+                "imagen": None,
+                "capacidad": 100,
+                "modalidad": "numerada",
             },
         ],
     }
+
+
+def test_seed_de_35_eventos_es_idempotente(catalogo, monkeypatch):
+    client, session_factory, _ = catalogo
+    seed = importlib.import_module("catalogo.seed_eventos")
+    monkeypatch.setattr(seed, "SessionLocal", session_factory)
+    monkeypatch.setattr(seed, "_registrar_inventario", lambda *_: "creado")
+    monkeypatch.setattr(seed, "_hay_inventario_disponible", lambda _evento_id: True)
+
+    primera = seed.cargar_eventos()
+    segunda = seed.cargar_eventos()
+
+    respuesta = client.get("/eventos")
+    assert primera["creados"] == 35
+    assert segunda["creados"] == 0
+    assert segunda["conservados"] == 35
+    assert respuesta.json()["total"] == 35
+    assert all(150 <= evento["precio"] <= 500 for evento in respuesta.json()["eventos"])
+
+    for evento in respuesta.json()["eventos"]:
+        from pathlib import Path
+        ruta = Path(__file__).resolve().parent.parent.parent / "mockups" / evento["imagen"]
+        assert ruta.exists()
+
+    eventos_por_nombre = {
+        evento["nombre"]: evento
+        for evento in respuesta.json()["eventos"]
+    }
+    assert eventos_por_nombre["Acordes de ciudad"]["categoria"] == "Música"
+    assert eventos_por_nombre["Tango entre luces"]["categoria"] == "Tango"
+    assert eventos_por_nombre["Ritmos de verano"]["categoria"] == "Música"
+    assert eventos_por_nombre["Ritmos de Buenos Aires"]["categoria"] == (
+        "Música en vivo"
+    )
+    assert eventos_por_nombre["Ritmos de Buenos Aires"]["precio"] == 390.0
+    assert eventos_por_nombre["Festival del mar"]["precio"] == 500.0
+
+
+def test_seed_no_publica_evento_si_ventas_falla(catalogo, monkeypatch):
+    _, session_factory, _ = catalogo
+    seed = importlib.import_module("catalogo.seed_eventos")
+    models = importlib.import_module("catalogo.models")
+    monkeypatch.setattr(seed, "SessionLocal", session_factory)
+
+    def ventas_no_disponible(*_args):
+        raise RuntimeError("Ventas no disponible")
+
+    monkeypatch.setattr(seed, "_registrar_inventario", ventas_no_disponible)
+
+    with pytest.raises(RuntimeError, match="Ventas no disponible"):
+        seed.cargar_eventos()
+
+    with session_factory() as session:
+        evento = session.query(models.Evento).one()
+        assert evento.estado == "borrador"
+
+
+def test_filtros_detalle_y_sin_resultados(catalogo):
+    client, session_factory, _ = catalogo
+    crear_evento(session_factory, 21, "2027-05-02T21:30:00", "publicado")
+
+    filtrado = client.get("/eventos", params={
+        "nombre": "Evento 21",
+        "ciudad": "CABA",
+        "fecha": "2027-05-02",
+    })
+    sin_resultados = client.get("/eventos", params={"nombre": "Inexistente"})
+    detalle = client.get("/eventos/21")
+
+    assert filtrado.status_code == 200
+    assert filtrado.json()["total"] == 1
+    assert sin_resultados.status_code == 200
+    assert sin_resultados.json()["total"] == 0
+    assert detalle.status_code == 200
+    assert detalle.json()["id"] == 21
+
+
+def test_filtro_unifica_musica_y_musica_en_vivo_y_se_combina(catalogo):
+    client, session_factory, _ = catalogo
+    crear_evento(
+        session_factory,
+        41,
+        "2027-03-10T20:00:00",
+        "publicado",
+        categoria="Música",
+        ciudad="La Plata",
+    )
+    crear_evento(
+        session_factory,
+        42,
+        "2027-03-11T20:00:00",
+        "publicado",
+        categoria="Música en vivo",
+        ciudad="CABA",
+    )
+    crear_evento(
+        session_factory,
+        43,
+        "2027-03-10T20:00:00",
+        "publicado",
+        categoria="Jazz",
+        ciudad="La Plata",
+    )
+
+    por_musica = client.get("/eventos", params={"categoria": "Música"})
+    por_musica_en_vivo = client.get(
+        "/eventos",
+        params={"categoria": "Música en vivo"},
+    )
+    por_nombre = client.get("/eventos", params={"nombre": "Evento 41"})
+    por_ciudad = client.get("/eventos", params={"ciudad": "La Plata"})
+    por_fecha = client.get("/eventos", params={"fecha": "2027-03-10"})
+    combinados = client.get(
+        "/eventos",
+        params={
+            "categoria": "Música en vivo",
+            "ciudad": "La Plata",
+            "fecha": "2027-03-10",
+            "nombre": "Evento 41",
+        },
+    )
+
+    assert por_musica.json()["total"] == 2
+    assert por_musica_en_vivo.json()["total"] == 2
+    assert por_nombre.json()["total"] == 1
+    assert por_ciudad.json()["total"] == 2
+    assert por_fecha.json()["total"] == 2
+    assert {
+        evento["categoria"]
+        for evento in por_musica.json()["eventos"]
+    } == {"Música", "Música en vivo"}
+    assert combinados.json()["total"] == 1
+    assert combinados.json()["eventos"][0]["id"] == 41
 
 
 @pytest.mark.parametrize(
@@ -191,6 +340,82 @@ def test_crear_evento_guarda_borrador_con_el_organizador(catalogo):
         assert evento.estado == "borrador"
 
 
+def test_administrador_puede_crear_evento(catalogo):
+    client, session_factory, _ = catalogo
+    respuesta = client.post(
+        "/eventos",
+        headers={
+            "Authorization": f"Bearer {token('administrador', usuario_id=91)}"
+        },
+        json={
+            "nombre": "Evento administrativo",
+            "descripcion": "Descripción",
+            "fecha": "2027-01-01T20:00:00",
+            "lugar": "Teatro",
+        },
+    )
+
+    assert respuesta.status_code == 201
+    models = importlib.import_module("catalogo.models")
+    with session_factory() as session:
+        evento = session.get(models.Evento, respuesta.json()["id"])
+        assert evento.organizador_id == 91
+        assert evento.estado == "borrador"
+
+
+def test_admin_lista_y_actualiza_eventos_sin_autorizar_a_otros_roles(
+    catalogo,
+):
+    client, session_factory, _ = catalogo
+    crear_evento(session_factory, 31, "2027-01-01T20:00:00", "borrador")
+    crear_evento(session_factory, 32, "2027-02-01T20:00:00", "publicado")
+    admin_headers = {
+        "Authorization": f"Bearer {token('administrador', usuario_id=91)}"
+    }
+    owner_headers = {
+        "Authorization": f"Bearer {token('event_owner', usuario_id=17)}"
+    }
+
+    denegada = client.get(
+        "/administrador/eventos",
+        headers=owner_headers,
+    )
+    listado = client.get(
+        "/administrador/eventos",
+        headers=admin_headers,
+    )
+    actualizacion = client.patch(
+        "/administrador/eventos/31",
+        headers=admin_headers,
+        json={
+            "nombre": "Nombre actualizado",
+            "fecha": "2027-03-01T20:00:00",
+        },
+    )
+    cambio_no_autorizado = client.patch(
+        "/administrador/eventos/31",
+        headers=owner_headers,
+        json={"nombre": "No debe persistir"},
+    )
+
+    assert denegada.status_code == 403
+    assert listado.status_code == 200
+    assert listado.json()["total"] == 2
+    assert {evento["estado"] for evento in listado.json()["eventos"]} == {
+        "borrador",
+        "publicado",
+    }
+    assert actualizacion.status_code == 200
+    assert actualizacion.json()["nombre"] == "Nombre actualizado"
+    assert cambio_no_autorizado.status_code == 403
+    with session_factory() as session:
+        evento = session.get(
+            importlib.import_module("catalogo.models").Evento,
+            31,
+        )
+        assert evento.nombre == "Nombre actualizado"
+
+
 def test_publicar_confirma_inventario_y_cambia_estado(catalogo, monkeypatch):
     client, session_factory, app_module = catalogo
     crear_evento(session_factory, 23, "2027-01-01T20:00:00", "borrador")
@@ -240,12 +465,67 @@ def test_publicar_rechaza_evento_de_otro_organizador_sin_consultar_ventas(
         },
     )
 
-    assert respuesta.status_code == 404
+    assert respuesta.status_code == 403
     with session_factory() as session:
         assert session.get(
             importlib.import_module("catalogo.models").Evento,
             24,
         ).estado == "borrador"
+
+
+def test_administrador_puede_publicar_borrador_de_otro_organizador(
+    catalogo,
+    monkeypatch,
+):
+    client, session_factory, app_module = catalogo
+    crear_evento(session_factory, 29, "2027-01-01T20:00:00", "borrador")
+    monkeypatch.setattr(
+        app_module,
+        "confirmar_inventario_disponible",
+        lambda *_: None,
+    )
+
+    respuesta = client.patch(
+        "/eventos/29/publicar",
+        headers={
+            "Authorization": f"Bearer {token('administrador', usuario_id=99)}"
+        },
+    )
+
+    assert respuesta.status_code == 200
+    with session_factory() as session:
+        assert session.get(
+            importlib.import_module("catalogo.models").Evento,
+            29,
+        ).estado == "publicado"
+
+
+def test_gestion_de_borrador_verifica_propietario_y_administrador(catalogo):
+    client, session_factory, _ = catalogo
+    crear_evento(session_factory, 30, "2027-01-01T20:00:00", "borrador")
+
+    propietario = client.get(
+        "/interno/eventos/30/gestion",
+        headers={
+            "Authorization": f"Bearer {token('event_owner', usuario_id=17)}"
+        },
+    )
+    ajeno = client.get(
+        "/interno/eventos/30/gestion",
+        headers={
+            "Authorization": f"Bearer {token('event_owner', usuario_id=99)}"
+        },
+    )
+    administrador = client.get(
+        "/interno/eventos/30/gestion",
+        headers={
+            "Authorization": f"Bearer {token('administrador', usuario_id=99)}"
+        },
+    )
+
+    assert propietario.status_code == 204
+    assert ajeno.status_code == 403
+    assert administrador.status_code == 204
 
 
 @pytest.mark.parametrize(

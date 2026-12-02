@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Noche de Jazz en la Terraza | Ticketera</title>
   <link rel="stylesheet" href="styles.css">
+  <script src="auth-ui.js" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -15,49 +16,69 @@
       </nav>
     </div>
   </header>
-  <div class="prototype-note">Prototipo estático · datos ficticios · sin conexión a servicios</div>
+  <div class="prototype-note">Tu próxima experiencia te espera: descubrí eventos, reservá y disfrutá</div>
 
-  <main class="container">
+  <main class="container" id="detalle-evento">
     <p><a class="text-link" href="index.html">← Volver a eventos</a></p>
-    <section class="event-detail-hero">
-      <div>
-        <p class="eyebrow">Música en vivo · Buenos Aires</p>
-        <h1>Noche de Jazz en la Terraza</h1>
-        <p class="lede">Río Sur Jazz Quartet · una noche para escuchar, brindar y mirar la ciudad.</p>
-      </div>
-    </section>
-
-    <div class="two-column">
-      <section class="card panel" aria-labelledby="sobre-evento">
-        <span class="pill">Publicado</span>
-        <h2 id="sobre-evento" style="margin-top: 18px">Una noche, cuatro músicos, muchas historias.</h2>
-        <p class="muted">El cuarteto Río Sur trae una selección de clásicos y composiciones propias a una terraza íntima junto al puerto. Puertas abiertas desde las 19:45. El show comienza puntual.</p>
-        <ul class="meta-list">
-          <li><strong>Cuándo</strong> Sábado 13 de marzo de 2027 · 20:30</li>
-          <li><strong>Duración</strong> Aproximadamente 2 horas</li>
-          <li><strong>Dónde</strong> Terraza del Puerto, Av. Alicia Moreau 820, CABA</li>
-          <li><strong>Organiza</strong> Río Sur Producciones</li>
-        </ul>
-        <hr class="divider">
-        <h3>Información importante</h3>
-        <p class="muted">Apertura de puertas 45 minutos antes. El acceso es por orden de asiento para las ubicaciones numeradas. Evento apto para mayores de 12 años.</p>
-      </section>
-
-      <aside class="card price-card">
-        <p class="eyebrow">Entradas disponibles</p>
-        <h2>Elegí tu lugar</h2>
-        <p class="price">$18.000 <small>desde</small></p>
-        <ul class="meta-list">
-          <li><strong>Platea</strong> Asientos numerados</li>
-          <li><strong>Terraza</strong> Acceso general</li>
-        </ul>
-        <hr class="divider">
-        <a class="button" style="width: 100%" href="entradas.html">Seleccionar entradas</a>
-        <p class="form-note" style="margin-top: 14px">La disponibilidad y los valores son ilustrativos.</p>
-      </aside>
-    </div>
+    <p>Cargando evento...</p>
   </main>
 
   <footer class="footer"><div class="container footer-row"><span>Ticketera · detalle del evento</span><a href="index.html">Más eventos</a></div></footer>
+  <script>
+    const API = "http://127.0.0.1:8000";
+    const id = new URLSearchParams(location.search).get("id");
+    const contenedor = document.getElementById("detalle-evento");
+
+    function fechaLarga(fecha) {
+      return new Intl.DateTimeFormat("es-AR", { dateStyle:"long", timeStyle:"short" }).format(new Date(fecha));
+    }
+
+    async function cargar() {
+      if (!id) {
+        contenedor.innerHTML = '<p class="form-note">No se indicó un evento.</p>';
+        return;
+      }
+      try {
+        const [eventoRespuesta, inventarioRespuesta] = await Promise.all([
+          fetch(`${API}/eventos/${id}`),
+          fetch(`${API}/eventos/${id}/inventario`)
+        ]);
+        if (!eventoRespuesta.ok) throw new Error("Evento no encontrado");
+        const evento = await eventoRespuesta.json();
+        const inventario = inventarioRespuesta.ok ? await inventarioRespuesta.json() : null;
+        const disponible = inventario && (
+          inventario.asientos.some(a => a.estado === "disponible") ||
+          inventario.zonas.some(z => z.disponible > 0)
+        );
+        document.title = `${evento.nombre} | Ticketera`;
+        contenedor.innerHTML = `
+          <p><a class="text-link" href="index.html">← Volver a eventos</a></p>
+          <section class="event-detail-hero" style="display:grid;grid-template-columns:minmax(0,1.2fr) minmax(220px,.8fr);align-items:center">
+            <div><p class="eyebrow">${evento.categoria} · ${evento.ciudad}</p><h1>${evento.nombre}</h1><p class="lede">${evento.descripcion || ""}</p></div>
+            <img src="${evento.imagen}" alt="Afiche de ${evento.nombre}" style="width:100%;height:280px;object-fit:contain">
+          </section>
+          <div class="two-column">
+            <section class="card panel">
+              <span class="pill">${disponible ? "Publicado" : "Entradas agotadas"}</span>
+              <h2 style="margin-top:18px">${evento.nombre}</h2>
+              <ul class="meta-list">
+                <li><strong>Cuándo</strong> ${fechaLarga(evento.fecha)}</li>
+                <li><strong>Dónde</strong> ${evento.lugar}, ${evento.ciudad}</li>
+                <li><strong>Modalidad</strong> ${evento.modalidad === "numerada" ? "Entrada numerada" : "Acceso general"}</li>
+              </ul>
+            </section>
+            <aside class="card price-card">
+              <p class="eyebrow">Entradas disponibles</p>
+              <h2>Elegí tu lugar</h2>
+              <p class="price">$${Math.round(evento.precio)} <small>desde</small></p>
+              ${disponible ? `<a class="button" style="width:100%" href="entradas.html?id=${evento.id}">Seleccionar entradas</a>` : `<button class="button" style="width:100%" disabled>Entradas agotadas</button>`}
+            </aside>
+          </div>`;
+      } catch (error) {
+        contenedor.innerHTML = `<p><a class="text-link" href="index.html">← Volver a eventos</a></p><p class="form-note">${error.message}</p>`;
+      }
+    }
+    cargar();
+  </script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-from sqlalchemy import Integer, Text, UniqueConstraint
+from sqlalchemy import Boolean, Integer, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -18,3 +18,13 @@ class Usuario(Base):
     __table_args__ = (
         UniqueConstraint("email", name="uq_usuarios_email"),
     )
+
+
+class PasswordResetToken(Base):
+    __tablename__ = "password_reset_tokens"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    usuario_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    token_hash: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    expires_at: Mapped[str] = mapped_column(Text, nullable=False)
+    used: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

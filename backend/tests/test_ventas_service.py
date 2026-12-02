@@ -107,8 +107,12 @@ def ventas(monkeypatch):
     def validar_publicacion(evento_id, token):
         validaciones.append((evento_id, token))
 
+    def validar_gestion(_evento_id, _token):
+        return None
+
     monkeypatch.setattr(main, "SessionLocal", factory)
     monkeypatch.setattr(main, "validar_evento_publicado", validar_publicacion)
+    monkeypatch.setattr(main, "validar_evento_gestionable", validar_gestion)
 
     with TestClient(main.app) as client:
         yield client, main, factory, validaciones
@@ -181,6 +185,44 @@ def comprar(client, token, body=None):
             "asiento_id": 25,
         },
     )
+
+
+def test_inventario_publico_muestra_asientos_y_zonas(ventas_database):
+    client, main, session_factory, models = ventas_database
+    from app.eventos import ZonaCapacidad
+
+    database = importlib.import_module("ventas.database")
+    database.registrar_inventario_evento(
+        81,
+        ["A1", "A2"],
+        [ZonaCapacidad(nombre="General", capacidad=3)],
+    )
+
+    respuesta = client.get("/eventos/81/inventario")
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["evento_id"] == 81
+    assert respuesta.json()["asientos"][0]["estado"] == "disponible"
+    assert respuesta.json()["zonas"][0]["disponible"] == 3
+
+
+def test_historial_privado_acepta_cliente_y_rechaza_otro_rol(ventas_database):
+    client, main, _, _ = ventas_database
+    token_cliente = crear_token("cliente", 42)
+    token_owner = crear_token("event_owner", 42)
+
+    autorizado = client.get(
+        "/compras/mias",
+        headers={"Authorization": f"Bearer {token_cliente}"},
+    )
+    denegado = client.get(
+        "/compras/mias",
+        headers={"Authorization": f"Bearer {token_owner}"},
+    )
+
+    assert autorizado.status_code == 200
+    assert autorizado.json() == {"compras": []}
+    assert denegado.status_code == 403
 
 
 def test_health(ventas):
@@ -445,6 +487,71 @@ def test_catalogo_client_convierte_timeout_en_error_explicito(monkeypatch):
         catalogo_client.validar_evento_publicado(13, "jwt-de-prueba")
 
 
+def test_catalogo_client_valida_gestion_del_borrador_y_reenvia_jwt(
+    monkeypatch,
+):
+    catalogo_client = importlib.import_module("ventas.catalogo_client")
+    monkeypatch.setattr(catalogo_client, "CATALOGO_URL", "http://catalogo.test")
+    solicitudes = []
+
+    class Response:
+        status_code = 204
+
+    class Client:
+        def __init__(self, timeout):
+            assert timeout == 5.0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            _ = args
+            return False
+
+        def get(self, url, headers):
+            solicitudes.append((url, headers))
+            return Response()
+
+    monkeypatch.setattr(catalogo_client.httpx, "Client", Client)
+
+    catalogo_client.validar_evento_gestionable(13, "jwt-de-prueba")
+
+    assert solicitudes == [
+        (
+            "http://catalogo.test/interno/eventos/13/gestion",
+            {"Authorization": "Bearer jwt-de-prueba"},
+        )
+    ]
+
+
+def test_catalogo_client_rechaza_gestion_de_evento_ajeno(monkeypatch):
+    catalogo_client = importlib.import_module("ventas.catalogo_client")
+
+    class Response:
+        status_code = 403
+
+    class Client:
+        def __init__(self, timeout):
+            assert timeout == 5.0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            _ = args
+            return False
+
+        def get(self, url, headers):
+            assert url.endswith("/interno/eventos/13/gestion")
+            assert headers["Authorization"] == "Bearer jwt-de-prueba"
+            return Response()
+
+    monkeypatch.setattr(catalogo_client.httpx, "Client", Client)
+
+    with pytest.raises(catalogo_client.CatalogoForbiddenError):
+        catalogo_client.validar_evento_gestionable(13, "jwt-de-prueba")
+
+
 def test_registro_inventario_acepta_reintento_igual_y_no_duplica(
     ventas_database,
 ):
@@ -477,6 +584,39 @@ def test_registro_inventario_acepta_reintento_igual_y_no_duplica(
         assert session.scalar(
             select(func.count()).select_from(models.Zona)
         ) == 1
+
+
+def test_registro_inventario_rechaza_evento_ajeno_sin_persistir(
+    ventas_database,
+    monkeypatch,
+):
+    client, main, session_factory, models = ventas_database
+    error_type = importlib.import_module(
+        "ventas.catalogo_client"
+    ).CatalogoForbiddenError
+
+    def rechazar_evento_ajeno(_evento_id, _token):
+        raise error_type("El evento pertenece a otro organizador")
+
+    monkeypatch.setattr(
+        main,
+        "validar_evento_gestionable",
+        rechazar_evento_ajeno,
+    )
+
+    respuesta = client.post(
+        "/interno/eventos/52/inventario",
+        headers={
+            "Authorization": f"Bearer {crear_token('event_owner')}",
+        },
+        json={"asientos": ["A1"]},
+    )
+
+    assert respuesta.status_code == 403
+    with session_factory() as session:
+        assert session.scalar(
+            select(func.count()).select_from(models.Asiento)
+        ) == 0
 
 
 def test_registro_inventario_rechaza_contenido_conflictivo_sin_modificarlo(
@@ -556,51 +696,10 @@ def test_ventas_confirma_inventario_disponible(ventas_database):
 
 def crear_datos_postgresql(engine, cantidad_clientes=2):
     sufijo = uuid4().hex
-    with engine.begin() as connection:
-        organizador_id = connection.execute(
-            text("""
-                INSERT INTO usuarios (nombre, email, rol)
-                VALUES ('Organizador prueba', :email, 'event_owner')
-                RETURNING id
-            """),
-            {"email": f"owner-{sufijo}@test.invalid"},
-        ).scalar_one()
-        clientes = [
-            connection.execute(
-                text("""
-                    INSERT INTO usuarios (nombre, email, rol)
-                    VALUES (:nombre, :email, 'cliente')
-                    RETURNING id
-                """),
-                {
-                    "nombre": f"Cliente {indice}",
-                    "email": f"cliente-{indice}-{sufijo}@test.invalid",
-                },
-            ).scalar_one()
-            for indice in range(cantidad_clientes)
-        ]
-        evento_id = connection.execute(
-            text("""
-                INSERT INTO eventos (
-                    nombre,
-                    descripcion,
-                    fecha,
-                    lugar,
-                    organizador_id,
-                    estado
-                )
-                VALUES (
-                    'Evento de prueba',
-                    'Prueba de integración',
-                    '2027-01-01T20:00:00',
-                    'Teatro',
-                    :organizador_id,
-                    'publicado'
-                )
-                RETURNING id
-            """),
-            {"organizador_id": organizador_id},
-        ).scalar_one()
+    base_id = uuid4().int % (2_000_000_000 - cantidad_clientes - 1) + 1
+    organizador_id = base_id
+    clientes = list(range(base_id + 1, base_id + cantidad_clientes + 1))
+    evento_id = base_id + cantidad_clientes + 1
 
     return organizador_id, clientes, evento_id, sufijo
 

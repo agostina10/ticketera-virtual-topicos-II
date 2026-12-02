@@ -67,7 +67,7 @@ def crear_usuario(usuario: Usuario):
     except IntegrityError:
         raise HTTPException(
             status_code=409,
-            detail="El correo electrónico ya está registrado"
+            detail="Este correo electrónico ya está registrado. Si no recordás tu contraseña, hacé clic en Olvidé mi contraseña"
         )
 
     return {
@@ -81,8 +81,7 @@ def crear_usuario(usuario: Usuario):
 
 @app.post("/login")
 def iniciar_sesion(datos: InicioSesion):
-
-    usuario = buscar_usuario_por_email(datos.email)
+    usuario = buscar_usuario_por_email(str(datos.email).strip().lower())
 
     if usuario is None:
         raise HTTPException(

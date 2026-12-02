@@ -14,13 +14,17 @@ from app.compras_core import procesar_compra
 from app.http_logging import install_http_request_logging
 
 from .catalogo_client import (
+    CatalogoForbiddenError,
     CatalogoTimeoutError,
     CatalogoUnavailableError,
     validar_evento_publicado,
+    validar_evento_gestionable,
 )
 from .database import (
     InventarioConflictError,
     SessionLocal,
+    consultar_compras_cliente,
+    consultar_inventario_evento,
     consultar_inventario_disponible,
     registrar_inventario_evento,
 )
@@ -39,6 +43,16 @@ def verificar_estado():
         "servicio": "ventas",
         "estado": "activo"
     }
+
+
+@app.get("/eventos/{evento_id}/inventario")
+def obtener_inventario(evento_id: int = Path(gt=0)):
+    return consultar_inventario_evento(evento_id)
+
+
+@app.get("/compras/mias")
+def obtener_mis_compras(usuario=Depends(requerir_roles("cliente"))):
+    return {"compras": consultar_compras_cliente(int(usuario["sub"]))}
 
 
 @app.post("/compras", status_code=201)
@@ -96,13 +110,30 @@ class SolicitudInventario(BaseModel):
     "/interno/eventos/{evento_id}/inventario",
     status_code=201,
     include_in_schema=False,
+    dependencies=[
+        Depends(requerir_roles("event_owner", "administrador")),
+    ],
 )
 def crear_inventario(
     response: Response,
     solicitud: SolicitudInventario,
     evento_id: int = Path(gt=0),
-    usuario=Depends(requerir_roles("event_owner")),
+    credenciales: HTTPAuthorizationCredentials = Depends(esquema_seguridad),
 ):
+    try:
+        validar_evento_gestionable(
+            evento_id,
+            credenciales.credentials,
+        )
+    except CatalogoTimeoutError as error:
+        raise HTTPException(status_code=504, detail=str(error)) from error
+    except CatalogoUnavailableError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except CatalogoForbiddenError as error:
+        raise HTTPException(status_code=403, detail=str(error)) from error
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+
     try:
         resultado = registrar_inventario_evento(
             evento_id,
@@ -132,10 +163,12 @@ def crear_inventario(
 @app.get(
     "/interno/eventos/{evento_id}/inventario/disponible",
     include_in_schema=False,
+    dependencies=[
+        Depends(requerir_roles("event_owner", "administrador")),
+    ],
 )
 def verificar_inventario_disponible(
     evento_id: int = Path(gt=0),
-    usuario=Depends(requerir_roles("event_owner")),
 ):
     return {
         "evento_id": evento_id,

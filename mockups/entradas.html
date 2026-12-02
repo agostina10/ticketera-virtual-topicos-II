@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Seleccionar entradas | Ticketera</title>
   <link rel="stylesheet" href="styles.css">
+  <script src="auth-ui.js" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -17,62 +18,131 @@
   </header>
   <div class="prototype-note">Prototipo estático · los asientos y cantidades no se reservan</div>
 
-  <main class="container">
-    <p><a class="text-link" href="evento.html">← Volver al evento</a></p>
-    <p class="eyebrow">Noche de Jazz en la Terraza</p>
-    <h1>Seleccioná tus entradas</h1>
-    <p class="lede">Elegí un asiento numerado o una entrada de acceso general. Esta selección es solo ilustrativa.</p>
-
-    <div class="seat-layout" style="margin-top: 26px">
-      <div>
-        <section class="card panel" aria-labelledby="platea">
-          <div class="section-heading" style="margin-top: 0">
-            <div><p class="eyebrow">Ubicación numerada</p><h2 id="platea">Platea</h2></div>
-            <span class="pill">Desde $24.000</span>
-          </div>
-          <div style="max-width: 360px; margin: 0 auto 20px; padding: 8px; border-radius: 8px; background: #edf0ed; color: #677879; font-size: .75rem; font-weight: 800; text-align: center; letter-spacing: .12em">ESCENARIO</div>
-          <div class="seat-map" role="img" aria-label="Mapa ilustrativo de asientos. C3 seleccionado; A4 y D2 ocupados.">
-            <span class="seat">A1</span><span class="seat">A2</span><span class="seat">A3</span><span class="seat unavailable">A4</span><span class="seat">A5</span><span class="seat">A6</span><span class="seat">A7</span><span class="seat">A8</span>
-            <span class="seat">B1</span><span class="seat">B2</span><span class="seat">B3</span><span class="seat">B4</span><span class="seat">B5</span><span class="seat">B6</span><span class="seat">B7</span><span class="seat">B8</span>
-            <span class="seat">C1</span><span class="seat">C2</span><span class="seat selected">C3</span><span class="seat">C4</span><span class="seat">C5</span><span class="seat">C6</span><span class="seat">C7</span><span class="seat">C8</span>
-            <span class="seat">D1</span><span class="seat unavailable">D2</span><span class="seat">D3</span><span class="seat">D4</span><span class="seat">D5</span><span class="seat">D6</span><span class="seat">D7</span><span class="seat">D8</span>
-          </div>
-          <div class="seat-legend">
-            <span class="legend-item"><span class="legend-swatch"></span>Disponible</span>
-            <span class="legend-item"><span class="legend-swatch chosen"></span>Seleccionado</span>
-            <span class="legend-item"><span class="legend-swatch taken"></span>Ocupado</span>
-          </div>
-          <p class="form-note" style="margin: 18px 0 0">La selección de butacas se muestra como referencia visual.</p>
-        </section>
-
-        <section class="card panel" style="margin-top: 18px" aria-labelledby="general">
-          <p class="eyebrow">Ubicación no numerada</p>
-          <h2 id="general">Acceso general · Terraza</h2>
-          <p class="muted">Ingreso sin asiento asignado. Capacidad ilustrativa: 35 entradas disponibles.</p>
-          <div class="zone-option">
-            <div><strong>Entrada general</strong><small>Acceso a la terraza</small></div>
-            <div style="text-align: right"><strong>$18.000</strong><small>por persona</small></div>
-          </div>
-        </section>
-      </div>
-
-      <aside class="card panel">
-        <p class="eyebrow">Tu selección</p>
-        <h2>Resumen</h2>
-        <dl class="summary-list">
-          <div class="summary-row"><dt>Evento</dt><dd>Noche de Jazz</dd></div>
-          <div class="summary-row"><dt>Tipo</dt><dd>Platea numerada</dd></div>
-          <div class="summary-row"><dt>Asiento</dt><dd>C3</dd></div>
-          <div class="summary-row"><dt>Entradas</dt><dd>1</dd></div>
-        </dl>
-        <hr class="divider">
-        <div class="summary-row"><strong>Total estimado</strong><strong>$24.000</strong></div>
-        <a class="button" style="width: 100%; margin-top: 22px" href="confirmacion.html">Continuar compra</a>
-        <p class="form-note" style="margin-top: 13px">Navegar a la confirmación no realiza una compra ni reserva entradas.</p>
-      </aside>
-    </div>
+  <main class="container" id="seleccion">
+    <p>Cargando inventario...</p>
   </main>
 
   <footer class="footer"><div class="container footer-row"><span>Ticketera · selección de entradas</span><a href="evento.html">Volver al evento</a></div></footer>
+  <script>
+    const API = "http://127.0.0.1:8000";
+    const id = Number(new URLSearchParams(location.search).get("id"));
+    const contenedor = document.getElementById("seleccion");
+    let evento = null;
+    let inventario = null;
+    let seleccion = null;
+
+    function resumen() {
+      const tipo = seleccion?.tipo || "Sin seleccionar";
+      const nombre = seleccion?.nombre || "—";
+      document.getElementById("summary-type").textContent = tipo;
+      document.getElementById("summary-seat").textContent = nombre;
+      document.getElementById("summary-total").textContent = seleccion ? `$${Math.round(evento.precio)}` : "$0";
+    }
+
+    async function confirmar() {
+      if (!seleccion) return;
+      const token = localStorage.getItem("ticketera_token");
+      if (!token) {
+        alert("Iniciá sesión para confirmar la compra.");
+        location.href = "acceso.html";
+        return;
+      }
+      const body = {
+        operation_id: crypto.randomUUID(),
+        evento_id: id
+      };
+      if (seleccion.tipo === "numerada") body.asiento_id = seleccion.id;
+      else body.zona_id = seleccion.id;
+
+      const respuesta = await fetch(`${API}/compras`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`
+        },
+        body: JSON.stringify(body)
+      });
+      const datos = await respuesta.json().catch(() => ({}));
+      if (!respuesta.ok) {
+        alert(datos.detail || "No se pudo confirmar la compra.");
+        await cargar();
+        return;
+      }
+      location.href = `confirmacion.html?operation=${encodeURIComponent(datos.compra.operation_id)}`;
+    }
+
+    async function cargar() {
+      if (!id) {
+        contenedor.innerHTML = '<p class="form-note">No se indicó un evento.</p>';
+        return;
+      }
+      try {
+        const [eventoRes, inventarioRes] = await Promise.all([
+          fetch(`${API}/eventos/${id}`),
+          fetch(`${API}/eventos/${id}/inventario`)
+        ]);
+        if (!eventoRes.ok) throw new Error("Evento no encontrado");
+        evento = await eventoRes.json();
+        inventario = await inventarioRes.json();
+
+        const seats = inventario.asientos.map(asiento => `
+          <button type="button" class="seat ${asiento.estado !== "disponible" ? "unavailable" : ""}"
+            ${asiento.estado !== "disponible" ? "disabled" : ""}
+            data-seat-id="${asiento.id}" data-seat-name="${asiento.nombre}">
+            ${asiento.nombre}
+          </button>
+        `).join("");
+        const zones = inventario.zonas.map(zona => `
+          <button type="button" class="zone-option" data-zone-id="${zona.id}" data-zone-name="${zona.nombre}"
+            ${zona.disponible <= 0 ? "disabled" : ""}>
+            <div><strong>${zona.nombre}</strong><small>${zona.disponible} disponibles</small></div>
+            <div style="text-align:right"><strong>$${Math.round(evento.precio)}</strong><small>por persona</small></div>
+          </button>
+        `).join("");
+
+        contenedor.innerHTML = `
+          <p><a class="text-link" href="evento.html?id=${id}">← Volver al evento</a></p>
+          <p class="eyebrow">${evento.nombre}</p>
+          <h1>Seleccioná tus entradas</h1>
+          <div class="seat-layout" style="margin-top:26px">
+            <div>
+              ${seats ? `<section class="card panel"><p class="eyebrow">Ubicación numerada</p><h2>Asientos</h2><div class="seat-map">${seats}</div></section>` : ""}
+              ${zones ? `<section class="card panel" style="margin-top:18px"><p class="eyebrow">Acceso general</p><h2>Zonas</h2>${zones}</section>` : ""}
+            </div>
+            <aside class="card panel">
+              <p class="eyebrow">Tu selección</p><h2>Resumen</h2>
+              <dl class="summary-list">
+                <div class="summary-row"><dt>Evento</dt><dd>${evento.nombre}</dd></div>
+                <div class="summary-row"><dt>Tipo</dt><dd id="summary-type">Sin seleccionar</dd></div>
+                <div class="summary-row"><dt>Ubicación</dt><dd id="summary-seat">—</dd></div>
+              </dl>
+              <hr class="divider">
+              <div class="summary-row"><strong>Total</strong><strong id="summary-total">$0</strong></div>
+              <button class="button" type="button" id="confirmar-compra" style="width:100%;margin-top:22px">Confirmar compra</button>
+              <p class="form-note" style="margin-top:13px">La selección visual no confirma ni reserva entradas.</p>
+            </aside>
+          </div>`;
+
+        document.querySelectorAll("[data-seat-id]").forEach(boton => {
+          boton.addEventListener("click", () => {
+            document.querySelectorAll(".seat.selected").forEach(x => x.classList.remove("selected"));
+            boton.classList.add("selected");
+            seleccion = {tipo:"numerada", id:Number(boton.dataset.seatId), nombre:boton.dataset.seatName};
+            resumen();
+          });
+        });
+        document.querySelectorAll("[data-zone-id]").forEach(boton => {
+          boton.addEventListener("click", () => {
+            seleccion = {tipo:"general", id:Number(boton.dataset.zoneId), nombre:boton.dataset.zoneName};
+            resumen();
+          });
+        });
+        document.getElementById("confirmar-compra").addEventListener("click", confirmar);
+      } catch (error) {
+        contenedor.innerHTML = `<p class="form-note">${error.message}</p>`;
+      }
+    }
+    cargar();
+  </script>
 </body>
 </html>

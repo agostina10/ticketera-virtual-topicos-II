@@ -169,3 +169,62 @@ def consultar_inventario_disponible(evento_id):
         ).first()
 
         return asiento is not None or zona is not None
+
+
+def consultar_inventario_evento(evento_id):
+    with SessionLocal() as session:
+        asientos = session.execute(
+            select(Asiento.id, Asiento.nombre, Asiento.estado)
+            .where(Asiento.evento_id == evento_id)
+            .order_by(Asiento.nombre.asc())
+        ).all()
+        zonas = session.execute(
+            select(
+                Zona.id,
+                Zona.nombre,
+                Zona.disponibilidad_total,
+                Zona.disponible,
+            )
+            .where(Zona.evento_id == evento_id)
+            .order_by(Zona.nombre.asc())
+        ).all()
+
+        return {
+            "evento_id": evento_id,
+            "asientos": [
+                {"id": fila.id, "nombre": fila.nombre, "estado": fila.estado}
+                for fila in asientos
+            ],
+            "zonas": [
+                {
+                    "id": fila.id,
+                    "nombre": fila.nombre,
+                    "capacidad": fila.disponibilidad_total,
+                    "disponible": fila.disponible,
+                }
+                for fila in zonas
+            ],
+        }
+
+
+def consultar_compras_cliente(cliente_id):
+    from .models import Compra
+
+    with SessionLocal() as session:
+        compras = session.execute(
+            select(Compra)
+            .where(Compra.cliente_id == cliente_id)
+            .order_by(Compra.id.desc())
+        ).scalars().all()
+
+        return [
+            {
+                "id": compra.id,
+                "evento_id": compra.evento_id,
+                "tipo": compra.tipo,
+                "asiento_id": compra.asiento_id,
+                "zona_id": compra.zona_id,
+                "operation_id": compra.operation_id,
+            }
+            for compra in compras
+        ]

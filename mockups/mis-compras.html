@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mis compras | Ticketera</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="auth-ui.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-row">
+      <a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">T</span>ticketera</a>
+      <nav class="main-nav" aria-label="Navegación principal">
+        <a href="index.html">Eventos</a><a href="mis-compras.html" aria-current="page">Mis compras</a><a href="acceso.html">Cuenta</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+    <p class="eyebrow">Tu actividad</p>
+    <h1>Mis compras</h1>
+    <div id="compras" class="event-grid" style="margin-top:22px"></div>
+  </main>
+  <footer class="footer"><div class="container footer-row"><span>Ticketera · compras</span><a href="index.html">Explorar eventos</a></div></footer>
+  <script>
+    const API = "http://127.0.0.1:8000";
+    const contenedor = document.getElementById("compras");
+    const token = localStorage.getItem("ticketera_token");
+
+    async function cargar() {
+      if (!token) {
+        contenedor.innerHTML = '<p class="form-note">Iniciá sesión para consultar tus compras.</p>';
+        return;
+      }
+      const respuesta = await fetch(`${API}/compras/mias`, {
+        headers: {"Authorization": `Bearer ${token}`}
+      });
+      if (!respuesta.ok) {
+        contenedor.innerHTML = '<p class="form-note">No fue posible consultar tus compras.</p>';
+        return;
+      }
+      const datos = await respuesta.json();
+      if (!datos.compras.length) {
+        contenedor.innerHTML = '<p class="form-note">Todavía no tenés compras confirmadas.</p>';
+        return;
+      }
+      contenedor.innerHTML = await Promise.all(datos.compras.map(async compra => {
+        let nombre = `Evento ${compra.evento_id}`;
+        const eventoRespuesta = await fetch(`${API}/eventos/${compra.evento_id}`);
+        if (eventoRespuesta.ok) {
+          const evento = await eventoRespuesta.json();
+          nombre = evento.nombre;
+        }
+        const ubicacion = compra.tipo === "numerada"
+          ? `Asiento ${compra.asiento_id}`
+          : `Zona ${compra.zona_id}`;
+        return `<article class="card panel"><p class="eyebrow">${compra.tipo}</p><h2>${nombre}</h2><p>${ubicacion}</p><p class="form-note">Operación ${compra.operation_id}</p></article>`;
+      })).then(html => html.join(""));
+    }
+    cargar();
+  </script>
+</body>
+</html>

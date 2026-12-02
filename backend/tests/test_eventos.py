@@ -24,6 +24,7 @@ def crear_event_owner(test_client):
         'nombre': 'Organizador',
         'email': email,
         'contrasena': 'clave1234',
+        'confirmar_contrasena': 'clave1234',
     })
     assert registro.status_code == 201, registro.text
 

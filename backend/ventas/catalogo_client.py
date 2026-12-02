@@ -17,6 +17,10 @@ class CatalogoUnavailableError(Exception):
     pass
 
 
+class CatalogoForbiddenError(Exception):
+    pass
+
+
 def validar_evento_publicado(evento_id: int, token: str) -> None:
     url = (
         f"{CATALOGO_URL.rstrip('/')}/interno/"
@@ -64,3 +68,33 @@ def validar_evento_publicado(evento_id: int, token: str) -> None:
 
     if not datos["publicado"]:
         raise LookupError("El evento no está publicado")
+
+
+def validar_evento_gestionable(evento_id: int, token: str) -> None:
+    url = f"{CATALOGO_URL}/interno/eventos/{evento_id}/gestion"
+
+    try:
+        with httpx.Client(timeout=5.0) as cliente:
+            respuesta = cliente.get(
+                url,
+                headers={"Authorization": f"Bearer {token}"},
+            )
+    except httpx.TimeoutException as error:
+        raise CatalogoTimeoutError(
+            "El servicio de Catálogo tardó demasiado en responder"
+        ) from error
+    except httpx.RequestError as error:
+        raise CatalogoUnavailableError(
+            "El servicio de Catálogo no está disponible"
+        ) from error
+
+    if respuesta.status_code == 404:
+        raise LookupError("El borrador del evento no está disponible")
+    if respuesta.status_code == 403:
+        raise CatalogoForbiddenError(
+            "El evento pertenece a otro organizador"
+        )
+    if respuesta.status_code != 204:
+        raise CatalogoUnavailableError(
+            "El servicio de Catálogo no pudo autorizar la gestión del evento"
+        )

@@ -26,6 +26,7 @@ def registrar_cliente(test_client, correo):
         "nombre": "Cliente",
         "email": correo,
         "contrasena": "clave1234",
+        "confirmar_contrasena": "clave1234",
     })
     assert respuesta.status_code == 201
 

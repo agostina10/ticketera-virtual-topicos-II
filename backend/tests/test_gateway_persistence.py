@@ -1,5 +1,7 @@
 import importlib
 from contextlib import AbstractContextManager
+from datetime import datetime, timedelta, timezone
+from hashlib import sha256
 
 import pytest
 from fastapi.testclient import TestClient
@@ -178,12 +180,14 @@ def test_registro_publico_crea_cliente_con_contrasena_hasheada(gateway_store):
                 "nombre": "Nuevo cliente",
                 "email": "nuevo@example.com",
                 "contrasena": contrasena,
+                "confirmar_contrasena": contrasena,
+                "rol": "administrador",
             },
         )
 
     assert respuesta.status_code == 201
     assert respuesta.json() == {
-        "mensaje": "Usuario guardado correctamente",
+        "mensaje": "Cuenta creada correctamente. Iniciá sesión para continuar",
         "nombre": "Nuevo cliente",
         "email": "nuevo@example.com",
         "rol": "cliente",
@@ -192,6 +196,115 @@ def test_registro_publico_crea_cliente_con_contrasena_hasheada(gateway_store):
     assert guardado[3] == "cliente"
     assert guardado[4] != contrasena
     assert seguridad.verificar_contrasena(contrasena, guardado[4])
+
+
+def test_registro_normaliza_confirmacion_y_rechaza_contrasenas(gateway_store):
+    main = importlib.import_module("gateway.main")
+
+    with TestClient(main.app) as client:
+        mismatched = client.post("/usuarios", json={
+            "nombre": "Cliente Nuevo",
+            "email": "nuevo@example.com",
+            "contrasena": "clave1234",
+            "confirmar_contrasena": "otra1234",
+        })
+        weak = client.post("/usuarios", json={
+            "nombre": "Cliente Nuevo",
+            "email": "nuevo@example.com",
+            "contrasena": "abcdefgh",
+            "confirmar_contrasena": "abcdefgh",
+        })
+        missing_confirmation = client.post("/usuarios", json={
+            "nombre": "Cliente Nuevo",
+            "email": "nuevo@example.com",
+            "contrasena": "clave1234",
+        })
+        valid = client.post("/usuarios", json={
+            "nombre": "Cliente Nuevo",
+            "email": "  NUEVO@Example.COM ",
+            "contrasena": "clave1234",
+            "confirmar_contrasena": "clave1234",
+        })
+
+    assert mismatched.status_code == 422
+    assert weak.status_code == 422
+    assert missing_confirmation.status_code == 422
+    assert valid.status_code == 201
+    assert valid.json()["email"] == "nuevo@example.com"
+
+
+def test_recuperacion_vencida_reutilizada_y_exitosa(gateway_store, monkeypatch):
+    database, models, session_factory = gateway_store
+    main = importlib.import_module("gateway.main")
+    seguridad = importlib.import_module("app.seguridad")
+    monkeypatch.setenv("ENVIRONMENT", "development")
+
+    with session_factory.begin() as session:
+        session.add(models.Usuario(
+            nombre="Recuperable",
+            email="recuperable@example.com",
+            rol="cliente",
+            contrasena_hash=seguridad.generar_hash("clave1234"),
+        ))
+
+    with TestClient(main.app) as client:
+        solicitud = client.post("/password-recovery/request", json={
+            "email": "recuperable@example.com",
+        })
+        assert solicitud.status_code == 200
+        assert "recuperable" not in solicitud.json()["mensaje"].lower()
+
+        inexistente = client.post("/password-recovery/request", json={
+            "email": "no-existe@example.com",
+        })
+        assert inexistente.status_code == 200
+        assert inexistente.json()["mensaje"] == solicitud.json()["mensaje"]
+
+        token = solicitud.json().get("dev_token")
+        assert token
+        restablecido = client.post("/password-recovery/reset", json={
+            "token": token,
+            "contrasena": "nueva1234",
+            "confirmar_contrasena": "nueva1234",
+        })
+        assert restablecido.status_code == 200
+
+        reutilizado = client.post("/password-recovery/reset", json={
+            "token": token,
+            "contrasena": "otra1234",
+            "confirmar_contrasena": "otra1234",
+        })
+        assert reutilizado.status_code == 400
+
+
+def test_recuperacion_rechaza_token_vencido(gateway_store):
+    database, models, session_factory = gateway_store
+    main = importlib.import_module("gateway.main")
+    crudo = "token-vencido-123456789"
+    with session_factory.begin() as session:
+        usuario = models.Usuario(
+            nombre="Vencido",
+            email="vencido@example.com",
+            rol="cliente",
+            contrasena_hash="hash",
+        )
+        session.add(usuario)
+        session.flush()
+        session.add(models.PasswordResetToken(
+            usuario_id=usuario.id,
+            token_hash=sha256(crudo.encode("utf-8")).hexdigest(),
+            expires_at=(datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat(),
+            used=False,
+        ))
+
+    with TestClient(main.app) as client:
+        respuesta = client.post("/password-recovery/reset", json={
+            "token": crudo,
+            "contrasena": "nueva1234",
+            "confirmar_contrasena": "nueva1234",
+        })
+
+    assert respuesta.status_code == 400
 
 
 def test_registro_rechaza_email_duplicado(gateway_store):
@@ -212,12 +325,14 @@ def test_registro_rechaza_email_duplicado(gateway_store):
                 "nombre": "Otro",
                 "email": "duplicado@example.com",
                 "contrasena": "clave-segura-123",
+                "confirmar_contrasena": "clave-segura-123",
             },
         )
 
     assert respuesta.status_code == 409
     assert respuesta.json()["detail"] == (
-        "El correo electrónico ya está registrado"
+        "Este correo electrónico ya está registrado. "
+        "Si no recordás tu contraseña, hacé clic en Olvidé mi contraseña"
     )
 
 
@@ -271,6 +386,73 @@ def test_administracion_de_usuarios_exige_admin_y_respeta_rol(gateway_store):
     }
     assert database.buscar_usuario_por_email("organizador@example.com")[3] == (
         "event_owner"
+    )
+
+
+def test_admin_lista_usuarios_y_cambia_roles_sin_exponer_hashes(gateway_store):
+    database, models, session_factory = gateway_store
+    main = importlib.import_module("gateway.main")
+    seguridad = importlib.import_module("app.seguridad")
+    with session_factory.begin() as session:
+        session.add_all([
+            models.Usuario(
+                id=90,
+                nombre="Admin",
+                email="admin@example.com",
+                rol="administrador",
+                contrasena_hash="hash-admin",
+            ),
+            models.Usuario(
+                id=91,
+                nombre="Cliente",
+                email="cliente@example.com",
+                rol="cliente",
+                contrasena_hash="hash-cliente",
+            ),
+        ])
+
+    admin_headers = {
+        "Authorization": (
+            "Bearer " + seguridad.generar_token(90, "administrador")
+        )
+    }
+    client_headers = {
+        "Authorization": "Bearer " + seguridad.generar_token(91, "cliente")
+    }
+    with TestClient(main.app) as client:
+        sin_token = client.get("/administrador/usuarios")
+        denegada = client.get(
+            "/administrador/usuarios",
+            headers=client_headers,
+        )
+        listado = client.get(
+            "/administrador/usuarios",
+            headers=admin_headers,
+        )
+        cambio = client.patch(
+            "/administrador/usuarios/91/rol",
+            headers=admin_headers,
+            json={"rol": "event_owner"},
+        )
+        auto_cambio = client.patch(
+            "/administrador/usuarios/90/rol",
+            headers=admin_headers,
+            json={"rol": "cliente"},
+        )
+
+    assert sin_token.status_code == 401
+    assert denegada.status_code == 403
+    assert listado.status_code == 200
+    assert "contrasena_hash" not in str(listado.json())
+    assert cambio.status_code == 200
+    assert cambio.json()["usuario"]["rol"] == "event_owner"
+    assert auto_cambio.status_code == 409
+    assert database.buscar_usuario_por_email("cliente@example.com")[3] == (
+        "event_owner"
+    )
+    assert all(
+        "contrasena_hash" not in usuario
+        for usuario in database.listar_usuarios()
     )
 
 

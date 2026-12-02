@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Confirmación de compra | Ticketera</title>
   <link rel="stylesheet" href="styles.css">
+  <script src="auth-ui.js" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -15,34 +16,26 @@
       </nav>
     </div>
   </header>
-  <div class="prototype-note">Prototipo estático · esta pantalla no representa una transacción real</div>
+  <div class="prototype-note">Un mundo de experiencias te espera · Explorá, elegí y disfrutá</div>
 
   <main class="container">
     <section class="card success-panel">
       <div class="success-icon" aria-hidden="true">✓</div>
-      <p class="eyebrow">Vista de confirmación</p>
+      <p class="eyebrow">Compra confirmada</p>
       <h1>¡Tu plan ya está listo!</h1>
-      <p class="lede" style="margin-inline: auto">Así se vería el resumen de una compra confirmada. No se realizó ningún pago ni se emitieron entradas.</p>
-      <div class="confirmation-code">TK-2027-04821</div>
-
-      <div class="card panel" style="box-shadow: none; text-align: left">
-        <h2>Detalle de la compra</h2>
-        <dl class="summary-list">
-          <div class="summary-row"><dt>Evento</dt><dd>Noche de Jazz en la Terraza</dd></div>
-          <div class="summary-row"><dt>Fecha</dt><dd>13 mar. 2027 · 20:30</dd></div>
-          <div class="summary-row"><dt>Ubicación</dt><dd>Platea · Asiento C3</dd></div>
-          <div class="summary-row"><dt>Cliente</dt><dd>Alex Rivera</dd></div>
-          <div class="summary-row"><dt>Total</dt><dd>$24.000</dd></div>
-        </dl>
-      </div>
-      <div class="hero-actions" style="justify-content: center">
+      <p class="lede" style="margin-inline:auto">La compra quedó registrada y el inventario fue actualizado.</p>
+      <div class="confirmation-code" id="operation-code">Operación</div>
+      <div class="hero-actions" style="justify-content:center">
         <a class="button" href="index.html">Volver a eventos</a>
-        <a class="button secondary" href="evento.html">Ver evento</a>
+        <a class="button secondary" href="mis-compras.html">Ver mis compras</a>
       </div>
-      <p class="form-note" style="margin-top: 22px">Datos completamente ficticios para el mockup de Etapa I – Core.</p>
     </section>
   </main>
 
   <footer class="footer"><div class="container footer-row"><span>Ticketera · confirmación de muestra</span><a href="index.html">Explorar eventos</a></div></footer>
+  <script>
+    const operation = new URLSearchParams(location.search).get("operation");
+    document.getElementById("operation-code").textContent = operation || "Compra registrada";
+  </script>
 </body>
 </html>

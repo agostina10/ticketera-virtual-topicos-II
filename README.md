@@ -61,9 +61,9 @@ Entregables
 
 ## Mockups – Etapa I: Core
 
-Los mockups estáticos están en la carpeta [`mockups/`](./mockups/). Para recorrerlos, abrí [`mockups/index.html`](./mockups/index.html) directamente en un navegador; no requieren instalar dependencias, iniciar un servidor ni configurar una API. Los enlaces entre pantallas son locales.
+Los mockups de la carpeta [`mockups/`](./mockups/) conservan la estética de la Ticketera. El catálogo, el registro, el inicio de sesión, las compras y las pantallas protegidas se conectan con las APIs locales; para probar esas funciones, inicia los servicios con `backend/.env.test` y sirve la carpeta con VS Code Live Server.
 
-Incluyen inicio de sesión y registro, eventos publicados, detalle y selección de entradas, confirmación ilustrativa de compra, panel del organizador, creación/publicación de eventos y administración de usuarios. Son prototipos visuales con datos ficticios: los formularios y acciones no guardan cambios, no procesan pagos y no se conectan al backend.
+Incluyen inicio de sesión y registro, eventos publicados, detalle y selección de entradas, historial, panel del organizador y administración. La navegación muestra opciones según el rol autenticado y el backend aplica los permisos; algunas pantallas de gestión conservan contenido demostrativo. No se procesan pagos reales.
 
 ## Backend: configuración local
 

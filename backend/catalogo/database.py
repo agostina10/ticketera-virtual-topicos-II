@@ -56,9 +56,67 @@ def consultar_eventos_publicados():
                 "descripcion": evento.descripcion,
                 "fecha": evento.fecha,
                 "lugar": evento.lugar,
+                "ciudad": evento.ciudad,
+                "categoria": evento.categoria,
+                "precio": float(evento.precio),
+                "imagen": evento.imagen,
+                "capacidad": evento.capacidad,
+                "modalidad": evento.modalidad,
             }
             for evento in eventos
         ]
+
+
+def consultar_todos_los_eventos():
+    with SessionLocal() as session:
+        eventos = session.execute(
+            select(Evento).order_by(Evento.fecha.asc(), Evento.id.asc())
+        ).scalars().all()
+
+        return [
+            {
+                "id": evento.id,
+                "nombre": evento.nombre,
+                "descripcion": evento.descripcion,
+                "fecha": evento.fecha,
+                "lugar": evento.lugar,
+                "ciudad": evento.ciudad,
+                "categoria": evento.categoria,
+                "precio": float(evento.precio),
+                "imagen": evento.imagen,
+                "capacidad": evento.capacidad,
+                "modalidad": evento.modalidad,
+                "organizador_id": evento.organizador_id,
+                "estado": evento.estado,
+            }
+            for evento in eventos
+        ]
+
+
+def actualizar_evento_administrativo(evento_id, cambios):
+    with SessionLocal.begin() as session:
+        evento = session.get(Evento, evento_id)
+        if evento is None:
+            return None
+
+        for campo, valor in cambios.items():
+            setattr(evento, campo, valor)
+
+        return {
+            "id": evento.id,
+            "nombre": evento.nombre,
+            "descripcion": evento.descripcion,
+            "fecha": evento.fecha,
+            "lugar": evento.lugar,
+            "ciudad": evento.ciudad,
+            "categoria": evento.categoria,
+            "precio": float(evento.precio),
+            "imagen": evento.imagen,
+            "capacidad": evento.capacidad,
+            "modalidad": evento.modalidad,
+            "organizador_id": evento.organizador_id,
+            "estado": evento.estado,
+        }
 
 
 def consultar_publicacion_evento(evento_id):
@@ -77,18 +135,76 @@ def consultar_publicacion_evento(evento_id):
         }
 
 
+def consultar_propiedad_y_estado_evento(evento_id):
+    with SessionLocal() as session:
+        evento = session.execute(
+            select(Evento.organizador_id, Evento.estado)
+            .where(Evento.id == evento_id)
+        ).first()
+
+        if evento is None:
+            return None
+
+        return {
+            "organizador_id": evento.organizador_id,
+            "estado": evento.estado,
+        }
+
+
+def consultar_evento_publicado(evento_id):
+    with SessionLocal() as session:
+        evento = session.execute(
+            select(Evento).where(
+                Evento.id == evento_id,
+                Evento.estado == "publicado",
+            )
+        ).scalars().first()
+
+        if evento is None:
+            return None
+
+        return {
+            "id": evento.id,
+            "nombre": evento.nombre,
+            "descripcion": evento.descripcion,
+            "fecha": evento.fecha,
+            "lugar": evento.lugar,
+            "ciudad": evento.ciudad,
+            "categoria": evento.categoria,
+            "precio": float(evento.precio),
+            "imagen": evento.imagen,
+            "capacidad": evento.capacidad,
+            "modalidad": evento.modalidad,
+        }
+
+
 def es_borrador_del_organizador(evento_id, organizador_id):
+    condiciones = [
+        Evento.id == evento_id,
+        Evento.estado == "borrador",
+    ]
+    if organizador_id is not None:
+        condiciones.append(Evento.organizador_id == organizador_id)
+
     with SessionLocal() as session:
         return session.execute(
-            select(Evento.id).where(
-                Evento.id == evento_id,
-                Evento.organizador_id == organizador_id,
-                Evento.estado == "borrador",
-            )
+            select(Evento.id).where(*condiciones)
         ).first() is not None
 
 
-def guardar_evento(nombre, descripcion, fecha, lugar, organizador_id):
+def guardar_evento(
+    nombre,
+    descripcion,
+    fecha,
+    lugar,
+    organizador_id,
+    ciudad="CABA",
+    categoria="Música en vivo",
+    precio=150,
+    imagen=None,
+    capacidad=100,
+    modalidad="numerada",
+):
     with SessionLocal.begin() as session:
         evento = Evento(
             nombre=nombre,
@@ -96,6 +212,12 @@ def guardar_evento(nombre, descripcion, fecha, lugar, organizador_id):
             fecha=fecha,
             lugar=lugar,
             organizador_id=organizador_id,
+            ciudad=ciudad,
+            categoria=categoria,
+            precio=precio,
+            imagen=imagen,
+            capacidad=capacidad,
+            modalidad=modalidad,
             estado="borrador"
         )
 
@@ -106,14 +228,17 @@ def guardar_evento(nombre, descripcion, fecha, lugar, organizador_id):
 
 
 def publicar_evento(evento_id, organizador_id):
+    condiciones = [
+        Evento.id == evento_id,
+        Evento.estado == "borrador",
+    ]
+    if organizador_id is not None:
+        condiciones.append(Evento.organizador_id == organizador_id)
+
     with SessionLocal.begin() as session:
         resultado = session.execute(
             update(Evento)
-            .where(
-                Evento.id == evento_id,
-                Evento.organizador_id == organizador_id,
-                Evento.estado == "borrador",
-            )
+            .where(*condiciones)
             .values(estado="publicado")
         )
 
@@ -121,13 +246,16 @@ def publicar_evento(evento_id, organizador_id):
 
 
 def eliminar_evento_borrador(evento_id, organizador_id):
+    condiciones = [
+        Evento.id == evento_id,
+        Evento.estado == "borrador",
+    ]
+    if organizador_id is not None:
+        condiciones.append(Evento.organizador_id == organizador_id)
+
     with SessionLocal.begin() as session:
         resultado = session.execute(
-            delete(Evento).where(
-                Evento.id == evento_id,
-                Evento.organizador_id == organizador_id,
-                Evento.estado == "borrador",
-            )
+            delete(Evento).where(*condiciones)
         )
 
         return resultado.rowcount == 1

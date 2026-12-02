@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ingresar o registrarse | Ticketera</title>
   <link rel="stylesheet" href="styles.css">
+  <script src="auth-ui.js" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -15,7 +16,7 @@
       </nav>
     </div>
   </header>
-  <div class="prototype-note">Prototipo estático · los formularios son solo visuales</div>
+  <div class="prototype-note"> </div>
 
   <main class="container">
     <p class="eyebrow">Tu cuenta Ticketera</p>
@@ -35,9 +36,9 @@
             <label for="password-login">Contraseña</label>
             <input id="password-login" type="password" placeholder="Tu contraseña">
           </div>
-          <a class="text-link" href="#ingresar">¿Olvidaste tu contraseña?</a>
-          <a class="button" href="index.html">Ingresar</a>
-          <p class="form-note">Vista de muestra. No se validan credenciales ni se inicia sesión.</p>
+          <a class="text-link" id="olvide-password" href="#ingresar">¿Olvidaste tu contraseña?</a>
+          <button class="button" type="button" id="login-button">Ingresar</button>
+          <p class="form-note" id="login-message" role="status"></p>
         </div>
       </section>
 
@@ -57,8 +58,12 @@
             <label for="password-registro">Crear contraseña</label>
             <input id="password-registro" type="password" placeholder="Al menos 8 caracteres">
           </div>
-          <a class="button secondary" href="index.html">Crear cuenta de cliente</a>
-          <p class="form-note">El registro público crea una cuenta de cliente. Los campos no se envían.</p>
+          <div class="field">
+            <label for="password-confirmar">Confirmar contraseña</label>
+            <input id="password-confirmar" type="password" placeholder="Repetí tu contraseña">
+          </div>
+          <button class="button secondary" type="button" id="register-button">Crear cuenta de cliente</button>
+          <p class="form-note" id="register-message" role="status"></p>
         </div>
       </section>
     </div>
@@ -74,5 +79,119 @@
   </main>
 
   <footer class="footer"><div class="container footer-row"><span>Ticketera · acceso de muestra</span><a href="index.html">Ir a eventos</a></div></footer>
+  <script>
+    const API = "http://127.0.0.1:8000";
+
+    async function leerRespuesta(respuesta) {
+      if (!respuesta) {
+        return {
+          ok: false,
+          datos: {detail: "No se pudo conectar con el servidor."}
+        };
+      }
+      const datos = await respuesta.json().catch(() => ({}));
+      return { ok: respuesta.ok, datos };
+    }
+
+    function mensajeDeError(detalle, alternativo) {
+      if (typeof detalle === "string") return detalle;
+      const errores = Array.isArray(detalle) ? detalle : [detalle];
+      const nombres = {
+        nombre: "Nombre",
+        email: "Correo electrónico",
+        contrasena: "Contraseña",
+        confirmar_contrasena: "Confirmación de contraseña"
+      };
+      const mensajes = errores.map(error => {
+        if (typeof error === "string") return error;
+        if (!error || typeof error !== "object") return "";
+
+        const campo = Array.isArray(error.loc)
+          ? nombres[error.loc[error.loc.length - 1]]
+          : null;
+        let mensaje = typeof error.msg === "string" ? error.msg : "";
+        mensaje = mensaje.replace(/^Value error,\s*/i, "");
+
+        if (/valid email address|email address is not valid/i.test(mensaje)) {
+          mensaje = "Ingresá un correo electrónico válido.";
+        } else if (/field required/i.test(mensaje)) {
+          mensaje = `Completá el campo ${campo || "obligatorio"}.`;
+        } else if (/at least 8 characters/i.test(mensaje)) {
+          mensaje = "La contraseña debe tener al menos 8 caracteres.";
+        }
+        return campo && !mensaje.startsWith(`${campo}:`)
+          ? `${campo}: ${mensaje}`
+          : mensaje;
+      }).filter(Boolean);
+
+      return mensajes.length ? mensajes.join(" ") : alternativo;
+    }
+
+    document.getElementById("login-button").addEventListener("click", async () => {
+      const mensaje = document.getElementById("login-message");
+      mensaje.textContent = "Iniciando sesión...";
+      const respuesta = await leerRespuesta(await fetch(`${API}/login`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          email: document.getElementById("email-login").value,
+          contrasena: document.getElementById("password-login").value
+        })
+      }).catch(() => null));
+      if (!respuesta || !respuesta.ok) {
+        mensaje.textContent = mensajeDeError(
+          respuesta?.datos?.detail,
+          "No fue posible iniciar sesión."
+        );
+        return;
+      }
+      localStorage.setItem("ticketera_token", respuesta.datos.access_token);
+      localStorage.setItem("ticketera_usuario", JSON.stringify(respuesta.datos.usuario));
+      window.location.href = "index.html";
+    });
+
+    document.getElementById("register-button").addEventListener("click", async () => {
+      const mensaje = document.getElementById("register-message");
+      const contraseña = document.getElementById("password-registro").value;
+      const confirmación = document.getElementById("password-confirmar").value;
+      if (contraseña !== confirmación) {
+        mensaje.textContent = "Las contraseñas no coinciden.";
+        return;
+      }
+      const respuesta = await leerRespuesta(await fetch(`${API}/usuarios`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({
+          nombre: document.getElementById("nombre").value,
+          email: document.getElementById("email-registro").value,
+          contrasena: contraseña,
+          confirmar_contrasena: confirmación
+        })
+      }).catch(() => null));
+      if (!respuesta || !respuesta.ok) {
+        mensaje.textContent = mensajeDeError(
+          respuesta?.datos?.detail,
+          "No fue posible registrar la cuenta."
+        );
+        return;
+      }
+      mensaje.textContent = respuesta.datos.mensaje ||
+        "Cuenta creada correctamente. Iniciá sesión para continuar";
+      ["nombre", "email-registro", "password-registro", "password-confirmar"]
+        .forEach(id => document.getElementById(id).value = "");
+    });
+
+    document.getElementById("olvide-password").addEventListener("click", async (evento) => {
+      evento.preventDefault();
+      const email = document.getElementById("email-login").value.trim();
+      const respuesta = await leerRespuesta(await fetch(`${API}/password-recovery/request`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({email})
+      }).catch(() => null));
+      document.getElementById("login-message").textContent =
+        respuesta?.datos?.mensaje || "Si la cuenta existe, recibirás instrucciones de recuperación.";
+    });
+  </script>
 </body>
 </html>

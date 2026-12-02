@@ -1,7 +1,9 @@
 
 import os
+from fastapi.middleware.cors import CORSMiddleware
 
 import httpx
+from pydantic import BaseModel, EmailStr, Field
 from fastapi import Depends, FastAPI, HTTPException, Path
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import JSONResponse
@@ -10,21 +12,45 @@ from sqlalchemy.exc import IntegrityError
 
 from app.autenticacion import requerir_roles, validar_rol
 from app.compras import SolicitudCompra
-from app.eventos import CrearEvento
+from app.eventos import ActualizarEvento, CrearEvento
 from app.http_logging import install_http_request_logging
-from app.usuarios import InicioSesion, Usuario, UsuarioAdministrado
+from app.usuarios import (
+    InicioSesion,
+    RolUsuario,
+    Usuario,
+    UsuarioAdministrado,
+)
 from app.seguridad import (
     verificar_contrasena,
     generar_hash,
     generar_token,
     verificar_token
 )
-from .database import buscar_usuario_por_email, guardar_usuario
+from .database import (
+    actualizar_rol_usuario,
+    buscar_usuario_por_email,
+    consumir_token_recuperacion,
+    crear_token_recuperacion,
+    listar_usuarios,
+    guardar_usuario,
+)
 
 
 app = FastAPI(
     title="Ticketera Virtual - API Gateway",
     version="1.0.0"
+)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://127.0.0.1",
+        "http://localhost",
+        "http://127.0.0.1:5500",
+        "http://localhost:5500",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 install_http_request_logging(app, "gateway")
 
@@ -49,14 +75,14 @@ def _guardar_usuario(nombre, email, rol, contrasena):
     try:
         guardar_usuario(
             nombre,
-            email,
+            str(email).strip().lower(),
             rol,
             generar_hash(contrasena),
         )
     except IntegrityError as error:
         raise HTTPException(
             status_code=409,
-            detail="El correo electrónico ya está registrado",
+            detail="Este correo electrónico ya está registrado. Si no recordás tu contraseña, hacé clic en Olvidé mi contraseña",
         ) from error
 
 
@@ -161,6 +187,7 @@ def verificar_rol(rol: str):
 
 @app.post("/usuarios", status_code=201)
 def registrar_usuario(usuario: Usuario):
+    usuario.email = usuario.email.strip().lower()
     _guardar_usuario(
         usuario.nombre,
         usuario.email,
@@ -169,7 +196,7 @@ def registrar_usuario(usuario: Usuario):
     )
 
     return {
-        "mensaje": "Usuario guardado correctamente",
+        "mensaje": "Cuenta creada correctamente. Iniciá sesión para continuar",
         "nombre": usuario.nombre,
         "email": usuario.email,
         "rol": "cliente",
@@ -179,8 +206,7 @@ def registrar_usuario(usuario: Usuario):
 # Inicio de sesión y generación de JWT
 @app.post("/login")
 def iniciar_sesion(datos: InicioSesion):
-
-    usuario = buscar_usuario_por_email(datos.email)
+    usuario = buscar_usuario_por_email(str(datos.email).strip().lower())
 
     if usuario is None:
         raise HTTPException(
@@ -214,6 +240,53 @@ def iniciar_sesion(datos: InicioSesion):
     }
 
 
+class SolicitudRecuperacion(BaseModel):
+    email: EmailStr
+
+
+class RestablecerContrasena(BaseModel):
+    token: str = Field(min_length=20)
+    contrasena: str = Field(min_length=8)
+    confirmar_contrasena: str
+
+    def validar(self):
+        if self.contrasena != self.confirmar_contrasena:
+            raise HTTPException(status_code=422, detail="Las contraseñas no coinciden")
+        return True
+
+
+@app.post("/password-recovery/request")
+def solicitar_recuperacion(datos: SolicitudRecuperacion):
+    token = crear_token_recuperacion(str(datos.email))
+    respuesta = {
+        "mensaje": "Si la cuenta existe, recibirás instrucciones de recuperación."
+    }
+    if os.getenv("ENVIRONMENT") == "development" and token:
+        respuesta["dev_token"] = token
+    return respuesta
+
+
+@app.post("/password-recovery/reset")
+def restablecer_contrasena(datos: RestablecerContrasena):
+    if datos.contrasena != datos.confirmar_contrasena:
+        raise HTTPException(status_code=422, detail="Las contraseñas no coinciden")
+    if not any(letra.isalpha() for letra in datos.contrasena) or not any(letra.isdigit() for letra in datos.contrasena):
+        raise HTTPException(status_code=422, detail="La contraseña debe incluir letras y números")
+
+    consumido = consumir_token_recuperacion(
+        datos.token,
+        generar_hash(datos.contrasena),
+    )
+    if not consumido:
+        raise HTTPException(status_code=400, detail="El token es inválido, venció o ya fue utilizado")
+    return {"mensaje": "Contraseña restablecida correctamente"}
+
+
+@app.post("/logout")
+def cerrar_sesion(usuario=Depends(requerir_roles("administrador", "event_owner", "cliente"))):
+    return {"mensaje": "Sesión cerrada correctamente"}
+
+
 @app.post("/administrador/usuarios", status_code=201)
 def crear_usuario_administrado(
     usuario: UsuarioAdministrado,
@@ -233,6 +306,78 @@ def crear_usuario_administrado(
         "email": usuario.email,
         "rol": rol,
     }
+
+
+class ActualizacionRolUsuario(BaseModel):
+    rol: RolUsuario
+
+
+@app.get(
+    "/administrador/usuarios",
+    dependencies=[Depends(requerir_roles("administrador"))],
+)
+def obtener_usuarios_administrados(
+):
+    return {"usuarios": listar_usuarios()}
+
+
+@app.patch("/administrador/usuarios/{usuario_id}/rol")
+def cambiar_rol_usuario_administrado(
+    actualizacion: ActualizacionRolUsuario,
+    usuario_id: int = Path(gt=0),
+    administrador=Depends(requerir_roles("administrador")),
+):
+    try:
+        usuario = actualizar_rol_usuario(
+            usuario_id,
+            actualizacion.rol.value,
+            int(administrador["sub"]),
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+    if usuario is None:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    return {"usuario": usuario}
+
+
+@app.get(
+    "/administrador/eventos",
+    dependencies=[Depends(requerir_roles("administrador"))],
+)
+def obtener_eventos_administrados(
+    credenciales: HTTPAuthorizationCredentials = Depends(
+        autenticacion_bearer
+    ),
+):
+    respuesta = _solicitar_servicio(
+        "GET",
+        f"{CATALOGO_URL}/administrador/eventos",
+        credenciales.credentials,
+    )
+    _validar_respuesta_servicio(respuesta, "Catálogo", (200,))
+    return _leer_respuesta_json(respuesta, "Catálogo")
+
+
+@app.patch(
+    "/administrador/eventos/{evento_id}",
+    dependencies=[Depends(requerir_roles("administrador"))],
+)
+def actualizar_evento_administrado(
+    actualizacion: ActualizarEvento,
+    evento_id: int = Path(gt=0),
+    credenciales: HTTPAuthorizationCredentials = Depends(
+        autenticacion_bearer
+    ),
+):
+    respuesta = _solicitar_servicio(
+        "PATCH",
+        f"{CATALOGO_URL}/administrador/eventos/{evento_id}",
+        credenciales.credentials,
+        jsonable_encoder(actualizacion, exclude_unset=True),
+    )
+    _validar_respuesta_servicio(respuesta, "Catálogo", (200,))
+    return _leer_respuesta_json(respuesta, "Catálogo")
 
 
 # Ruta protegida: solo administradores
@@ -259,13 +404,29 @@ def acceso_administrador(
 
 # Consultar eventos a través del servicio de Catálogo
 @app.get("/eventos")
-def listar_eventos():
+def listar_eventos(
+    nombre: str | None = None,
+    ciudad: str | None = None,
+    categoria: str | None = None,
+    fecha: str | None = None,
+):
 
     try:
         with httpx.Client(timeout=5.0) as cliente:
-            respuesta = cliente.get(
-                f"{CATALOGO_URL}/eventos"
-            )
+            filtros = {
+                "nombre": nombre,
+                "ciudad": ciudad,
+                "categoria": categoria,
+                "fecha": fecha,
+            }
+            filtros = {clave: valor for clave, valor in filtros.items() if valor}
+            if filtros:
+                respuesta = cliente.get(
+                    f"{CATALOGO_URL}/eventos",
+                    params=filtros,
+                )
+            else:
+                respuesta = cliente.get(f"{CATALOGO_URL}/eventos")
 
         respuesta.raise_for_status()
         return respuesta.json()
@@ -289,10 +450,25 @@ def listar_eventos():
         )
 
 
+@app.get("/eventos/{evento_id}")
+def obtener_evento(evento_id: int = Path(gt=0)):
+    try:
+        with httpx.Client(timeout=5.0) as cliente:
+            respuesta = cliente.get(f"{CATALOGO_URL}/eventos/{evento_id}")
+        respuesta.raise_for_status()
+        return respuesta.json()
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="El servicio de Catálogo tardó demasiado en responder")
+    except httpx.HTTPStatusError as error:
+        raise HTTPException(status_code=error.response.status_code, detail=error.response.json().get("detail", "Evento no encontrado"))
+    except (httpx.RequestError, ValueError):
+        raise HTTPException(status_code=503, detail="El servicio de Catálogo no está disponible")
+
+
 @app.post("/eventos", status_code=201)
 def crear_evento(
     evento: CrearEvento,
-    usuario=Depends(requerir_roles("event_owner")),
+    usuario=Depends(requerir_roles("event_owner", "administrador")),
     credenciales: HTTPAuthorizationCredentials = Depends(
         autenticacion_bearer
     ),
@@ -393,7 +569,7 @@ def crear_evento(
 @app.patch("/eventos/{evento_id}/publicar")
 def publicar_evento(
         evento_id: int = Path(gt=0),
-        usuario=Depends(requerir_roles("event_owner")),
+        usuario=Depends(requerir_roles("event_owner", "administrador")),
         credenciales: HTTPAuthorizationCredentials = Depends(
             autenticacion_bearer
         ),
@@ -463,3 +639,39 @@ def comprar_entrada(
         status_code=respuesta.status_code,
         content=contenido,
     )
+
+
+@app.get("/eventos/{evento_id}/inventario")
+def consultar_inventario(evento_id: int = Path(gt=0)):
+    try:
+        with httpx.Client(timeout=5.0) as cliente:
+            respuesta = cliente.get(f"{VENTAS_URL}/eventos/{evento_id}/inventario")
+        respuesta.raise_for_status()
+        return respuesta.json()
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="El servicio de Ventas tardó demasiado en responder")
+    except httpx.HTTPStatusError as error:
+        raise HTTPException(status_code=error.response.status_code, detail="Inventario no disponible")
+    except (httpx.RequestError, ValueError):
+        raise HTTPException(status_code=503, detail="El servicio de Ventas no está disponible")
+
+
+@app.get("/compras/mias")
+def consultar_mis_compras(
+    usuario=Depends(requerir_roles("cliente")),
+    credenciales: HTTPAuthorizationCredentials = Depends(autenticacion_bearer),
+):
+    try:
+        with httpx.Client(timeout=5.0) as cliente:
+            respuesta = cliente.get(
+                f"{VENTAS_URL}/compras/mias",
+                headers={"Authorization": f"Bearer {credenciales.credentials}"},
+            )
+        respuesta.raise_for_status()
+        return respuesta.json()
+    except httpx.TimeoutException:
+        raise HTTPException(status_code=504, detail="El servicio de Ventas tardó demasiado en responder")
+    except httpx.HTTPStatusError as error:
+        raise HTTPException(status_code=error.response.status_code, detail="No se pudo consultar el historial")
+    except (httpx.RequestError, ValueError):
+        raise HTTPException(status_code=503, detail="El servicio de Ventas no está disponible")

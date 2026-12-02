@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#f5f7f4">
   <title>Ticketera | Eventos</title>
   <link rel="stylesheet" href="styles.css">
+  <script src="auth-ui.js" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -13,13 +14,14 @@
       <a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">T</span>ticketera</a>
       <nav class="main-nav" aria-label="Navegación principal">
         <a href="index.html" aria-current="page">Eventos</a>
+        <a href="mis-compras.html">Mis compras</a>
         <a href="organizador.html">Organizador</a>
         <a href="usuarios.html">Administración</a>
         <a href="acceso.html">Ingresar</a>
       </nav>
     </div>
   </header>
-  <div class="prototype-note">Prototipo estático · datos ficticios · sin conexión a servicios</div>
+  <div class="prototype-note">Tu próxima experiencia te espera: descubrí eventos, reservá y disfrutá</div>
 
   <main class="container">
     <section class="hero">
@@ -40,68 +42,36 @@
           <p class="eyebrow">Agenda abierta</p>
           <h2 id="eventos">Eventos publicados</h2>
         </div>
-        <span class="pill">3 eventos disponibles</span>
+        <span class="pill" id="event-count">Cargando eventos...</span>
       </div>
 
-      <div class="search-panel" aria-label="Filtros de muestra, no funcionales">
+      <div class="search-panel" aria-label="Filtros de eventos">
         <div class="field">
           <label for="buscar">¿Qué te gustaría ver?</label>
           <input id="buscar" type="search" placeholder="Música, teatro, feria…">
         </div>
         <div class="field">
           <label for="ciudad">Ciudad</label>
-          <select id="ciudad"><option>Buenos Aires</option></select>
+          <select id="ciudad">
+            <option value="">Todas las ciudades</option>
+            <option>CABA</option><option>La Plata</option><option>Mar del Plata</option><option>Córdoba</option><option>Villa Carlos Paz</option>
+          </select>
         </div>
         <div class="field">
           <label for="fecha">Fecha</label>
-          <select id="fecha"><option>Cualquier fecha</option></select>
+          <input id="fecha" type="date">
         </div>
-        <a class="button small" href="#eventos">Ver eventos</a>
+        <div class="field">
+          <label for="categoria">Categoría</label>
+          <select id="categoria">
+            <option value="">Todas las categorías</option>
+            <option>Teatro</option><option>Comedia</option><option>Música en vivo</option><option>Jazz</option><option>Rock</option><option>Festivales</option>
+          </select>
+        </div>
+        <button class="button small" id="filter-button" type="button">Ver eventos</button>
       </div>
 
-      <div class="event-grid" style="margin-top: 22px">
-        <article class="event-card">
-          <div class="event-art art-jazz"><span>Jazz bajo las estrellas</span><span aria-hidden="true">♫</span></div>
-          <div class="event-card-body">
-            <span class="pill">Música en vivo</span>
-            <h3>Noche de Jazz en la Terraza</h3>
-            <p>Una noche íntima con Río Sur Jazz Quartet.</p>
-            <ul class="meta-list">
-              <li><strong>Fecha</strong> Sáb. 13 de marzo de 2027 · 20:30</li>
-              <li><strong>Lugar</strong> Terraza del Puerto · CABA</li>
-            </ul>
-            <p style="margin: 17px 0 0"><a class="text-link" href="evento.html">Ver evento y entradas →</a></p>
-          </div>
-        </article>
-
-        <article class="event-card">
-          <div class="event-art art-teatro"><span>Una historia compartida</span><span aria-hidden="true">✦</span></div>
-          <div class="event-card-body">
-            <span class="pill">Teatro</span>
-            <h3>La casa de los domingos</h3>
-            <p>Comedia para disfrutar en familia.</p>
-            <ul class="meta-list">
-              <li><strong>Fecha</strong> Sáb. 20 de marzo de 2027 · 21:00</li>
-              <li><strong>Lugar</strong> Teatro del Pasaje · CABA</li>
-            </ul>
-            <p class="form-note" style="margin: 17px 0 0">Entradas disponibles desde $12.000</p>
-          </div>
-        </article>
-
-        <article class="event-card">
-          <div class="event-art art-feria"><span>Sabores de estación</span><span aria-hidden="true">✿</span></div>
-          <div class="event-card-body">
-            <span class="pill">Gastronomía</span>
-            <h3>Feria de sabores del barrio</h3>
-            <p>Productores locales, cocina y música.</p>
-            <ul class="meta-list">
-              <li><strong>Fecha</strong> Dom. 21 de marzo de 2027 · 12:00</li>
-              <li><strong>Lugar</strong> Plaza del Mercado · CABA</li>
-            </ul>
-            <p class="form-note" style="margin: 17px 0 0">Acceso general desde $8.500</p>
-          </div>
-        </article>
-      </div>
+      <div class="event-grid" id="event-grid" style="margin-top: 22px"></div>
     </section>
   </main>
 
@@ -111,5 +81,67 @@
       <a href="acceso.html">Ingresar o registrarme</a>
     </div>
   </footer>
+  <script>
+    const API = "http://127.0.0.1:8000";
+    const grid = document.getElementById("event-grid");
+    function formatoFecha(fecha) {
+      return new Intl.DateTimeFormat("es-AR", {
+        dateStyle: "long",
+        timeStyle: "short"
+      }).format(new Date(fecha));
+    }
+
+    async function cargarEventos() {
+      const nombre = document.getElementById("buscar").value.trim();
+      const ciudad = document.getElementById("ciudad").value;
+      const fecha = document.getElementById("fecha").value;
+      const categoria = document.getElementById("categoria").value;
+      const params = new URLSearchParams();
+      if (nombre) params.set("nombre", nombre);
+      if (ciudad) params.set("ciudad", ciudad);
+      if (fecha) params.set("fecha", fecha);
+      if (categoria) params.set("categoria", categoria);
+
+      grid.innerHTML = "<p>Cargando eventos...</p>";
+      try {
+        const respuesta = await fetch(`${API}/eventos?${params}`);
+        if (!respuesta.ok) throw new Error("No se pudo cargar el catálogo");
+        const datos = await respuesta.json();
+        document.getElementById("event-count").textContent =
+          `${datos.total} evento${datos.total === 1 ? "" : "s"} disponible${datos.total === 1 ? "" : "s"}`;
+        if (!datos.eventos.length) {
+          grid.innerHTML = "<p class=\"form-note\">No existen resultados para los filtros seleccionados.</p>";
+          return;
+        }
+        grid.innerHTML = datos.eventos.map(evento => `
+          <article class="event-card">
+            <div class="event-art" style="padding:0">
+              <img src="${evento.imagen || "imagenes/placeholder.png"}" alt="Afiche de ${evento.nombre}" style="width:100%;height:100%;object-fit:contain;display:block">
+            </div>
+            <div class="event-card-body">
+              <span class="pill">${evento.categoria}</span>
+              <h3>${evento.nombre}</h3>
+              <p>${evento.descripcion || ""}</p>
+              <ul class="meta-list">
+                <li><strong>Fecha</strong> ${formatoFecha(evento.fecha)}</li>
+                <li><strong>Lugar</strong> ${evento.lugar} · ${evento.ciudad}</li>
+              </ul>
+              <p style="margin:17px 0 0">
+                <strong>$${Math.round(evento.precio)}</strong>
+                <a class="text-link" style="margin-left:10px" href="evento.html?id=${evento.id}">Ver evento y entradas →</a>
+              </p>
+            </div>
+          </article>
+        `).join("");
+      } catch (error) {
+        grid.innerHTML = `<p class="form-note">${error.message}</p>`;
+        document.getElementById("event-count").textContent = "0 eventos disponibles";
+      }
+    }
+
+    document.getElementById("filter-button").addEventListener("click", cargarEventos);
+    document.getElementById("buscar").addEventListener("input", cargarEventos);
+    cargarEventos();
+  </script>
 </body>
 </html>

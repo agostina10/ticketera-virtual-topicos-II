@@ -45,7 +45,8 @@ def registrar_usuario(test_client, nombre, email, contrasena="clave1234"):
     respuesta = test_client.post("/usuarios", json={
         "nombre": nombre,
         "email": email,
-        "contrasena": contrasena
+        "contrasena": contrasena,
+        "confirmar_contrasena": contrasena,
     })
     assert respuesta.status_code in (200, 201)
 
@@ -94,7 +95,8 @@ def crear_roles_por_administracion(test_client):
     test_client.post("/usuarios", json={
         "nombre": "Administrador",
         "email": email("admin@prueba.com"),
-        "contrasena": "clave1234"
+        "contrasena": "clave1234",
+        "confirmar_contrasena": "clave1234",
     })
 
     admin_token = iniciar_sesion(test_client, email("admin@prueba.com"))
@@ -125,12 +127,14 @@ def crear_owner_y_clientes(test_client):
     test_client.post("/usuarios", json={
         "nombre": "Cliente Uno",
         "email": email("cliente1@prueba.com"),
-        "contrasena": "clave1234"
+        "contrasena": "clave1234",
+        "confirmar_contrasena": "clave1234",
     })
     test_client.post("/usuarios", json={
         "nombre": "Cliente Dos",
         "email": email("cliente2@prueba.com"),
-        "contrasena": "clave1234"
+        "contrasena": "clave1234",
+        "confirmar_contrasena": "clave1234",
     })
     crear_roles_por_administracion(test_client)
 

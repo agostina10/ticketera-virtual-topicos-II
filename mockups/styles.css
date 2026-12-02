@@ -284,11 +284,18 @@ button.button {
 
 .event-art {
   display: flex;
-  min-height: 170px;
+  min-height: 220px;
+  height: 260px;
   align-items: end;
   justify-content: space-between;
   padding: 18px;
   color: var(--ink);
+}
+
+.event-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
 }
 
 .event-art span {

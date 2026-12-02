@@ -1,3 +1,4 @@
 ticketera.db
 .env
 __pycache__/
+backend/.env.test

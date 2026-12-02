@@ -122,6 +122,12 @@ def test_gateway_coordina_borrador_e_inventario(gateway, monkeypatch):
                 "descripcion": "En vivo",
                 "fecha": "2027-01-01T20:00:00",
                 "lugar": "Teatro",
+                "ciudad": "CABA",
+                "categoria": "Música en vivo",
+                "precio": 150.0,
+                "imagen": None,
+                "capacidad": 100,
+                "modalidad": "numerada",
             },
         },
         {
@@ -262,6 +268,82 @@ def test_creacion_sin_inventario_conserva_borrador_y_no_llama_ventas(
     assert [solicitud["url"] for solicitud in solicitudes] == [
         "http://catalogo.test/eventos",
     ]
+
+
+def test_creacion_permite_administrador_y_rechaza_cliente(
+    gateway,
+    monkeypatch,
+):
+    client, module = gateway
+    solicitudes = instalar_cliente_http(
+        monkeypatch,
+        module,
+        [FakeResponse(201, {
+            "id": 80,
+            "nombre": "Concierto",
+            "estado": "borrador",
+        })],
+    )
+
+    administrador = client.post(
+        "/eventos",
+        headers={"Authorization": f"Bearer {crear_token('administrador')}"},
+        json=cuerpo_evento(con_inventario=False),
+    )
+    cliente = client.post(
+        "/eventos",
+        headers={"Authorization": f"Bearer {crear_token('cliente')}"},
+        json=cuerpo_evento(con_inventario=False),
+    )
+
+    assert administrador.status_code == 201
+    assert cliente.status_code == 403
+    assert len(solicitudes) == 1
+
+
+def test_admin_gestion_eventos_se_delega_y_otros_roles_no(
+    gateway,
+    monkeypatch,
+):
+    client, module = gateway
+    listado = {"total": 1, "eventos": [{"id": 80, "estado": "borrador"}]}
+    actualizado = {"id": 80, "nombre": "Nombre actualizado"}
+    solicitudes = instalar_cliente_http(
+        monkeypatch,
+        module,
+        [FakeResponse(200, listado), FakeResponse(200, actualizado)],
+    )
+    admin_headers = {
+        "Authorization": f"Bearer {crear_token('administrador')}"
+    }
+
+    eventos = client.get(
+        "/administrador/eventos",
+        headers=admin_headers,
+    )
+    cambio = client.patch(
+        "/administrador/eventos/80",
+        headers=admin_headers,
+        json={"nombre": "Nombre actualizado"},
+    )
+    denegada = client.get(
+        "/administrador/eventos",
+        headers={"Authorization": f"Bearer {crear_token('event_owner')}"},
+    )
+
+    assert eventos.status_code == 200
+    assert eventos.json() == listado
+    assert cambio.status_code == 200
+    assert cambio.json() == actualizado
+    assert denegada.status_code == 403
+    assert [solicitud["method"] for solicitud in solicitudes] == [
+        "GET",
+        "PATCH",
+    ]
+    assert solicitudes[1]["url"] == (
+        "http://catalogo.test/administrador/eventos/80"
+    )
+    assert solicitudes[1]["json"] == {"nombre": "Nombre actualizado"}
 
 
 def test_publicacion_se_enruta_a_catalogo_y_rechaza_roles_incorrectos(
