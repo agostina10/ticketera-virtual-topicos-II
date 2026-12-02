@@ -53,8 +53,16 @@
           throw new Error("La respuesta de disponibilidad no es válida.");
         }
         const disponible = (
-          inventario.asientos.some(a => a.estado === "disponible") ||
-          inventario.zonas.some(z => z.disponible > 0)
+          inventario.asientos.some(
+            asiento => asiento.estado === "disponible"
+              && Number.isFinite(asiento.precio_unitario)
+              && asiento.precio_unitario > 0
+          ) ||
+          inventario.zonas.some(
+            zona => zona.disponible > 0
+              && Number.isFinite(zona.precio_unitario)
+              && zona.precio_unitario > 0
+          )
         );
         document.title = `${evento.nombre} | Ticketera`;
         contenedor.innerHTML = `

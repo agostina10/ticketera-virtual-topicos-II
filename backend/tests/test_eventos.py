@@ -8,6 +8,10 @@ from sqlalchemy import text
 
 os.environ['JWT_SECRET_KEY'] = 'clave-secreta-de-prueba-con-longitud-suficiente'
 
+from monolith_database import configurar_base_monolito_aislada
+
+configurar_base_monolito_aislada()
+
 from app import database
 from main import app
 

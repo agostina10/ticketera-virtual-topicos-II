@@ -25,7 +25,7 @@ La aplicación tiene Gateway, Catálogo y Ventas con PostgreSQL, JWT, transaccio
 - **Errores de registro:** conservar códigos y respuestas de API; convertir errores de validación estructurados en mensajes de campo legibles en el frontend, sin concatenar objetos crudos.
 - **Categorías:** mantener en cada evento la etiqueta exacta de su afiche (`Música` o `Música en vivo`) y mapear ambas a un solo filtro `Música en vivo`. Así se conserva la fuente sin duplicar la categoría de búsqueda.
 - **Precios e inventario:** Ventas es autoridad para disponibilidad y precio. Cada asiento tendrá fila, posición, categoría y precio persistidos; cada zona general tendrá precio unitario. El navegador presenta esos valores, pero el backend los vuelve a validar y guarda el precio cobrado.
-- **Asientos existentes:** usar una migración aditiva con columnas de presentación, preservando IDs y nombres persistidos A1-A24. Para la distribución conocida de 24 butacas, asignar posiciones A1-A8, B1-B8 y C1-C8 mediante campos de fila/posición, sin renombrar ni eliminar registros. La migración verifica referencias de compra antes de asignar o ajustar cualquier dato; inventario con forma inesperada bloquea la migración en vez de adivinar.
+- **Asientos existentes:** usar una migración aditiva con columnas de presentación, preservando IDs, nombres y estados. Solo los grupos completos A1-A24 reciben posiciones A1-A8, B1-B8 y C1-C8, categorías y precios mediante campos nuevos. Para cualquier otro asiento, conservar sus datos y dejar fila, posición, categoría y precio nulos; no inferir metadatos ni permitir comprarlo hasta que tenga un precio asignado. La migración verifica las referencias de compra antes de actualizar datos existentes y no elimina ni renombra asientos.
 - **Operaciones de compra:** crear una entidad de operación única por `(cliente_id, operation_id)` y conservar cada entrada como detalle relacionado. Guardar una huella canónica de la solicitud para detectar reintentos idénticos o conflictivos. Mantener el `operation_id` existente para compatibilidad; asociar compras históricas a operaciones durante el backfill y permitir precio histórico nulo cuando nunca fue almacenado.
 - **Atomicidad e idempotencia:** en una sola transacción PostgreSQL validar todos los asientos o la cantidad de zona, bloquear inventario, registrar todos los detalles y consumir disponibilidad. Cualquier conflicto revierte el conjunto entero. Un reintento idéntico devuelve la operación completa sin nueva venta.
 - **Compatibilidad de solicitudes:** conservar la compra de una butaca o unidad general existente; agregar selección de múltiples IDs de asiento o cantidad para zona. Ignorar cualquier precio enviado por el navegador.
@@ -36,7 +36,7 @@ La aplicación tiene Gateway, Catálogo y Ventas con PostgreSQL, JWT, transaccio
 ## Risks / Trade-offs
 
 - [Compras históricas sin precio almacenado] → Mantener el importe como desconocido; no reconstruirlo con precios actuales.
-- [Inventario anterior distinto de A1-A24 o referencias inesperadas] → Ejecutar preflight en bases aisladas y abortar sin cambios si no se puede mapear de manera segura.
+- [Inventario anterior distinto de A1-A24] → Conservar IDs, nombres, estados y compras; dejar los nuevos metadatos nulos y bloquear su venta hasta asignar un precio explícito.
 - [Fallo de una entrada en compra múltiple] → Ejecutar validación, registro y decremento dentro de una transacción y probar rollback en PostgreSQL.
 - [Proceso o puerto ocupado durante la demostración] → Fallar antes de iniciar procesos y no detener procesos que no pertenezcan al script.
 - [Pruebas heredadas usan una URL de producción/desarrollo] → Rechazar conexiones que no identifiquen la base aislada y dejar instrucciones separadas para el esquema del monolito.
@@ -44,7 +44,7 @@ La aplicación tiene Gateway, Catálogo y Ventas con PostgreSQL, JWT, transaccio
 
 ## Migration Plan
 
-1. Inspeccionar versiones, restricciones, compras y referencias de asientos en las tres bases aisladas; probar la migración aditiva desde un snapshot con inventario histórico.
+1. Inspeccionar versiones, restricciones, compras y referencias de asientos en las tres bases aisladas; probar la migración aditiva desde un snapshot con inventario histórico, incluidos asientos cuyo formato no permita un mapeo seguro.
 2. Aplicar las migraciones y seed únicamente a las bases `.env.test`; ejecutar concurrencia, idempotencia, regresión y pruebas de rollback.
 3. Validar que el seed contiene los 35 eventos, cotejar cada uno de los 20 afiches y repetirlo para probar que no crea duplicados.
 4. No conectar comandos de migración o seed a bases actuales. Si en el futuro se solicita su actualización, generar respaldo legible de cada base afectada, verificar restauración y esperar autorización explícita antes de ejecutar.

@@ -9,8 +9,8 @@ from app.autenticacion import (
     esquema_seguridad,
     requerir_roles,
 )
-from app.compras import SolicitudCompra
-from app.compras_core import procesar_compra
+from app.compras import SolicitudCompraAgrupada
+from app.compras_core import procesar_compra_agrupada
 from app.http_logging import install_http_request_logging
 
 from .catalogo_client import (
@@ -76,7 +76,7 @@ def obtener_mis_compras(usuario=Depends(requerir_roles("cliente"))):
 @app.post("/compras", status_code=201)
 def comprar_entrada(
     response: Response,
-    solicitud: SolicitudCompra,
+    solicitud: SolicitudCompraAgrupada,
     usuario=Depends(requerir_roles("cliente")),
     credenciales: HTTPAuthorizationCredentials = Depends(esquema_seguridad),
 ):
@@ -93,13 +93,20 @@ def comprar_entrada(
         raise HTTPException(status_code=409, detail=str(error)) from error
 
     try:
-        estado, compra = procesar_compra(
+        asiento_ids = solicitud.asiento_ids
+        if asiento_ids is None and solicitud.asiento_id is not None:
+            asiento_ids = [solicitud.asiento_id]
+        cantidad = solicitud.cantidad
+        if solicitud.zona_id is not None and cantidad is None:
+            cantidad = 1
+        estado, compra = procesar_compra_agrupada(
             SessionLocal,
             int(usuario["sub"]),
             solicitud.operation_id,
             solicitud.evento_id,
-            solicitud.asiento_id,
+            asiento_ids,
             solicitud.zona_id,
+            cantidad,
         )
     except (LookupError, ValueError) as error:
         raise HTTPException(status_code=409, detail=str(error)) from error

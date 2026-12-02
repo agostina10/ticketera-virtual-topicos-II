@@ -72,15 +72,15 @@ def test_health_request_is_logged_for_each_service(
 ):
     monkeypatch.setenv(
         "GATEWAY_DATABASE_URL",
-        "postgresql+psycopg://test:test@localhost/ticketera_gateway",
+        "postgresql+psycopg://test:test@localhost/ticketera_gateway_test",
     )
     monkeypatch.setenv(
         "CATALOGO_DATABASE_URL",
-        "postgresql+psycopg://test:test@localhost/ticketera_catalogo",
+        "postgresql+psycopg://test:test@localhost/ticketera_catalogo_test",
     )
     monkeypatch.setenv(
         "VENTAS_DATABASE_URL",
-        "postgresql+psycopg://test:test@localhost/ticketera_ventas",
+        "postgresql+psycopg://test:test@localhost/ticketera_ventas_test",
     )
     monkeypatch.setenv("JWT_SECRET_KEY", "local-test-secret")
     module = importlib.import_module(module_name)

@@ -15,7 +15,7 @@ from sqlalchemy.pool import StaticPool
 def gateway_store(monkeypatch):
     monkeypatch.setenv(
         "GATEWAY_DATABASE_URL",
-        "postgresql+psycopg://test:test@localhost/ticketera_gateway",
+        "postgresql+psycopg://test:test@localhost/ticketera_gateway_test",
     )
     monkeypatch.setenv(
         "JWT_SECRET_KEY",

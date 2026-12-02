@@ -300,7 +300,13 @@ def cargar_eventos():
             zonas = []
         else:
             asientos = []
-            zonas = [ZonaCapacidad(nombre="General", capacidad=capacidad)]
+            zonas = [
+                ZonaCapacidad(
+                    nombre="General",
+                    capacidad=capacidad,
+                    precio_unitario=datos["precio"],
+                )
+            ]
 
         _registrar_inventario(evento_id, asientos, zonas)
         inventarios += 1

@@ -1,4 +1,5 @@
 from datetime import datetime
+from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import List, Optional
 
@@ -6,6 +7,7 @@ from typing import List, Optional
 class ZonaCapacidad(BaseModel):
     nombre: str = Field(min_length=1)
     capacidad: int = Field(gt=0)
+    precio_unitario: Decimal | None = Field(default=None, gt=0)
 
 
 class CrearEvento(BaseModel):

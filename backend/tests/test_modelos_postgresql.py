@@ -1,27 +1,29 @@
 
-import os
-
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
+from monolith_database import (
+    obtener_url_monolito_aislado,
+    verificar_base_actual,
+)
+
 
 @pytest.fixture
 def conexion():
-    url = os.environ.get("DATABASE_URL")
-    if not url or not url.startswith("postgresql"):
-        pytest.skip("Se requiere DATABASE_URL de PostgreSQL")
-
+    url = obtener_url_monolito_aislado()
     engine = create_engine(url)
 
-    with engine.connect() as conn:
-        transaccion = conn.begin()
-        try:
-            yield conn
-        finally:
-            transaccion.rollback()
-
-    engine.dispose()
+    try:
+        with engine.connect() as conn:
+            transaccion = conn.begin()
+            try:
+                verificar_base_actual(conn)
+                yield conn
+            finally:
+                transaccion.rollback()
+    finally:
+        engine.dispose()
 
 
 def test_email_duplicado(conexion):

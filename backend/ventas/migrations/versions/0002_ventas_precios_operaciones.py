@@ -22,19 +22,6 @@ def upgrade() -> None:
         BEGIN
             IF EXISTS (
                 SELECT 1
-                FROM asientos
-                GROUP BY evento_id
-                HAVING count(*) <> 24
-                    OR count(*) FILTER (
-                        WHERE nombre !~ '^A([1-9]|1[0-9]|2[0-4])$'
-                    ) > 0
-            ) THEN
-                RAISE EXCEPTION
-                    'Migración cancelada: inventario numerado no reconocido';
-            END IF;
-
-            IF EXISTS (
-                SELECT 1
                 FROM compras c
                 JOIN asientos a ON a.id = c.asiento_id
                 WHERE c.evento_id <> a.evento_id
@@ -91,6 +78,16 @@ def upgrade() -> None:
                 WHEN substring(nombre FROM 2)::integer <= 16 THEN 390
                 ELSE 150
             END
+        WHERE evento_id IN (
+            SELECT evento_id
+            FROM asientos
+            GROUP BY evento_id
+            HAVING count(*) = 24
+                AND count(DISTINCT nombre) = 24
+                AND count(*) FILTER (
+                    WHERE nombre !~ '^A([1-9]|1[0-9]|2[0-4])$'
+                ) = 0
+        )
         """
     )
 

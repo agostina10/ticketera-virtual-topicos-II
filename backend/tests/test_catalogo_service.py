@@ -13,7 +13,7 @@ from sqlalchemy.pool import StaticPool
 def catalogo(monkeypatch):
     monkeypatch.setenv(
         "CATALOGO_DATABASE_URL",
-        "postgresql+psycopg://test:test@localhost/ticketera_catalogo"
+        "postgresql+psycopg://test:test@localhost/ticketera_catalogo_test"
     )
     monkeypatch.setenv(
         "JWT_SECRET_KEY",
@@ -220,7 +220,10 @@ def test_eventos_nuevos_conservan_horarios_lugares_y_modalidades(catalogo, monke
             nombre = session.get(models.Evento, evento_id).nombre
         inventarios[nombre] = (
             list(asientos),
-            [(zona.nombre, zona.capacidad) for zona in zonas],
+            [
+                (zona.nombre, zona.capacidad, zona.precio_unitario)
+                for zona in zonas
+            ],
         )
 
     monkeypatch.setattr(seed, "_registrar_inventario", registrar_inventario)
@@ -302,7 +305,9 @@ def test_eventos_nuevos_conservan_horarios_lugares_y_modalidades(catalogo, monke
         asientos, zonas = inventarios[nombre]
         if nombre in eventos_generales:
             assert asientos == []
-            assert zonas == [("General", 100)]
+            assert zonas == [
+                ("General", 100, eventos[nombre]["precio"])
+            ]
         else:
             assert asientos == [f"A{numero}" for numero in range(1, 25)]
             assert zonas == []

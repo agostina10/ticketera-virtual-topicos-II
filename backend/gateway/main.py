@@ -11,7 +11,7 @@ from fastapi.encoders import jsonable_encoder
 from sqlalchemy.exc import IntegrityError
 
 from app.autenticacion import requerir_roles, validar_rol
-from app.compras import SolicitudCompra
+from app.compras import SolicitudCompraAgrupada
 from app.eventos import ActualizarEvento, CrearEvento
 from app.http_logging import install_http_request_logging
 from app.usuarios import (
@@ -508,6 +508,11 @@ def crear_evento(
         {
             "nombre": zona.nombre.strip(),
             "capacidad": zona.capacidad,
+            "precio_unitario": float(
+                zona.precio_unitario
+                if zona.precio_unitario is not None
+                else evento.precio
+            ),
         }
         for zona in evento.zonas or []
     ]
@@ -626,7 +631,7 @@ def publicar_evento(
     dependencies=[Depends(requerir_roles("cliente"))],
 )
 def comprar_entrada(
-    solicitud: SolicitudCompra,
+    solicitud: SolicitudCompraAgrupada,
     credenciales: HTTPAuthorizationCredentials = Depends(
         autenticacion_bearer
     ),

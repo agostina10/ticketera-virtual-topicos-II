@@ -72,34 +72,34 @@
 ## 8. Precios, inventario y compras atómicas en Ventas
 
 - [x] 8.1 Inspeccionar en la base aislada el esquema y referencias de compras/asientos, preparar una migración aditiva para filas, precios y operaciones agrupadas, y verificar que no renombre ni elimine asientos ni pierda compras.
-- [ ] 8.2 Aplicar la migración solo en `ticketera_ventas_test` y probar backfill, restricciones, rollback y preservación de identificadores con datos históricos representativos.
-- [ ] 8.3 Persistir precios ARS 500/390/150 por fila y precio unitario para zonas generales; verificar que la API expone valores del backend y rechaza precios manipulados por el cliente.
-- [ ] 8.4 Implementar compra multi-asiento y cantidad general con consumo y registro en una transacción; verificar rollback total si falta cualquier asiento/unidad.
-- [ ] 8.5 Mantener idempotencia por `(cliente_id, operation_id)` para la operación completa; probar replay idéntico, payload conflictivo, orden distinto de asientos y concurrencia PostgreSQL.
-- [ ] 8.6 Conservar compras históricas y añadir precio cobrado a nuevas entradas; verificar que historial antiguo sin importe no se recalcula con precios actuales.
-- [ ] 8.7 Actualizar documentación de API, migraciones y compras; verificar los ejemplos de solicitud y respuesta sin datos sensibles.
+- [x] 8.2 Aplicar la migración solo en `ticketera_ventas_test` y probar backfill, restricciones, rollback y preservación de identificadores con datos históricos representativos.
+- [x] 8.3 Persistir precios ARS 500/390/150 por fila y precio unitario para zonas generales; verificar que la API expone valores del backend y rechaza precios manipulados por el cliente.
+- [x] 8.4 Implementar compra multi-asiento y cantidad general con consumo y registro en una transacción; verificar rollback total si falta cualquier asiento/unidad.
+- [x] 8.5 Mantener idempotencia por `(cliente_id, operation_id)` para la operación completa; probar replay idéntico, payload conflictivo, orden distinto de asientos y concurrencia PostgreSQL.
+- [x] 8.6 Conservar compras históricas y añadir precio cobrado a nuevas entradas; verificar que historial antiguo sin importe no se recalcula con precios actuales.
+- [x] 8.7 Actualizar documentación de API, migraciones y compras; verificar los ejemplos de solicitud y respuesta sin datos sensibles.
 
 ## 9. Interfaz de selección, compra e historial
 
-- [ ] 9.1 Implementar escenario, tres filas ordenadas, precios y leyenda de estados en la selección numerada; verificar A1-A8, B1-B8, C1-C8 y bloqueo de ocupados.
-- [ ] 9.2 Permitir selección de varias butacas y total calculado con precios recibidos del backend; verificar combinación de filas y actualización tras conflicto.
-- [ ] 9.3 Añadir selector de cantidad para acceso general con disponibles, precio unitario y total; verificar cero, exceso de disponibilidad y compra válida.
-- [ ] 9.4 Mostrar confirmación agrupada e historial privado con entradas, precios y total; verificar que un cliente no accede a compras ajenas.
-- [ ] 9.5 Mantener la estética existente y el aviso de inicio de sesión previo a confirmar; verificar todos los estados de compra en navegador.
-- [ ] 9.6 Actualizar documentación del flujo frontend y lista de aceptación manual; verificar rutas de detalle, compra e historial.
+- [x] 9.1 Implementar escenario, tres filas ordenadas, precios y leyenda de estados en la selección numerada; verificar A1-A8, B1-B8, C1-C8 y bloqueo de ocupados.
+- [x] 9.2 Permitir selección de varias butacas y total calculado con precios recibidos del backend; verificar combinación de filas y actualización tras conflicto.
+- [x] 9.3 Añadir selector de cantidad para acceso general con disponibles, precio unitario y total; verificar cero, exceso de disponibilidad y compra válida.
+- [x] 9.4 Mostrar confirmación agrupada e historial privado con entradas, precios y total; verificar que un cliente no accede a compras ajenas.
+- [x] 9.5 Mantener la estética existente y el aviso de inicio de sesión previo a confirmar; verificar todos los estados de compra en navegador.
+- [x] 9.6 Actualizar documentación del flujo frontend y lista de aceptación manual; verificar rutas de detalle, compra e historial.
 
 ## 10. Inicio de demostración en PowerShell
 
-- [ ] 10.1 Crear un comando PowerShell para cargar `.env.test` sin imprimir secretos, comprobar puertos 8000/8002/8003/5500 y arrancar los cuatro servidores; verificar rechazo previo si un puerto está ocupado.
-- [ ] 10.2 Verificar health checks HTTP de Gateway, Catálogo, Ventas y frontend y detener únicamente procesos iniciados por el script; probar inicio, estado, fallo y detención.
-- [ ] 10.3 Documentar comandos de inicio/detención y troubleshooting; comprobar que las instrucciones funcionan desde la raíz del proyecto y no usan bases actuales.
+- [x] 10.1 Crear un comando PowerShell para cargar `.env.test` sin imprimir secretos, comprobar puertos 8000/8002/8003/5500 y arrancar los cuatro servidores; verificar rechazo previo si un puerto está ocupado.
+- [x] 10.2 Verificar health checks HTTP de Gateway, Catálogo, Ventas y frontend y detener únicamente procesos iniciados por el script; probar inicio, estado, fallo y detención.
+- [x] 10.3 Documentar comandos de inicio/detención y troubleshooting; comprobar que las instrucciones funcionan desde la raíz del proyecto y no usan bases actuales.
 
 ## 11. Validación segura y aceptación final
 
-- [ ] 11.1 Confirmar que las pruebas de microservicios usan exclusivamente las tres bases PostgreSQL aisladas; verificar nombres de base sin imprimir credenciales ni claves.
-- [ ] 11.2 Revisar pruebas heredadas del monolito y documentar cómo ejecutarlas con una base aislada que contenga su esquema; no ejecutarlas contra bases actuales.
-- [ ] 11.3 Ejecutar regresión aislada, concurrencia, idempotencia, preflight de afiches, `openspec validate --strict` y `git diff --check`; registrar resultados y corregir fallos.
-- [ ] 11.4 Completar y registrar pruebas funcionales manuales desde el navegador con los cuatro servidores; mantener el change sin archivar hasta verificarlas.
+- [x] 11.1 Confirmar que las pruebas de microservicios usan exclusivamente las tres bases PostgreSQL aisladas; verificar nombres de base sin imprimir credenciales ni claves.
+- [x] 11.2 Revisar pruebas heredadas del monolito y documentar cómo ejecutarlas con una base aislada que contenga su esquema; no ejecutarlas contra bases actuales.
+- [x] 11.3 Ejecutar regresión aislada, concurrencia, idempotencia, preflight de afiches, `openspec validate --strict` y `git diff --check`; registrar resultados y corregir fallos.
+- [x] 11.4 Completar y registrar pruebas funcionales manuales desde el navegador con los cuatro servidores; mantener el change sin archivar hasta verificarlas.
 
 ## Workflow follow-up
 

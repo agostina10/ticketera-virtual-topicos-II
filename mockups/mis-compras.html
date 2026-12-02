@@ -19,43 +19,118 @@
   <main class="container">
     <p class="eyebrow">Tu actividad</p>
     <h1>Mis compras</h1>
-    <div id="compras" class="event-grid" style="margin-top:22px"></div>
+    <div id="compras" class="event-grid" style="margin-top:22px" aria-live="polite"></div>
   </main>
   <footer class="footer"><div class="container footer-row"><span>Ticketera · compras</span><a href="index.html">Explorar eventos</a></div></footer>
   <script>
     const API = "http://127.0.0.1:8000";
     const contenedor = document.getElementById("compras");
     const token = localStorage.getItem("ticketera_token");
+    const moneda = valor => new Intl.NumberFormat("es-AR", {
+      style: "currency",
+      currency: "ARS",
+      maximumFractionDigits: 0
+    }).format(valor);
+    const escapar = valor => String(valor).replace(/[&<>"']/g, caracter => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      "\"": "&quot;",
+      "'": "&#39;"
+    })[caracter]);
 
     async function cargar() {
       if (!token) {
         contenedor.innerHTML = '<p class="form-note">Iniciá sesión para consultar tus compras.</p>';
         return;
       }
-      const respuesta = await fetch(`${API}/compras/mias`, {
-        headers: {"Authorization": `Bearer ${token}`}
-      });
-      if (!respuesta.ok) {
-        contenedor.innerHTML = '<p class="form-note">No fue posible consultar tus compras.</p>';
-        return;
-      }
-      const datos = await respuesta.json();
-      if (!datos.compras.length) {
-        contenedor.innerHTML = '<p class="form-note">Todavía no tenés compras confirmadas.</p>';
-        return;
-      }
-      contenedor.innerHTML = await Promise.all(datos.compras.map(async compra => {
-        let nombre = `Evento ${compra.evento_id}`;
-        const eventoRespuesta = await fetch(`${API}/eventos/${compra.evento_id}`);
-        if (eventoRespuesta.ok) {
-          const evento = await eventoRespuesta.json();
-          nombre = evento.nombre;
+      try {
+        const respuesta = await fetch(`${API}/compras/mias`, {
+          headers: {Authorization: `Bearer ${token}`}
+        });
+        if (!respuesta.ok) {
+          contenedor.innerHTML =
+            `<p class="form-note">No fue posible consultar tus compras (HTTP ${respuesta.status}).</p>`;
+          return;
         }
-        const ubicacion = compra.tipo === "numerada"
-          ? `Asiento ${compra.asiento_id}`
-          : `Zona ${compra.zona_id}`;
-        return `<article class="card panel"><p class="eyebrow">${compra.tipo}</p><h2>${nombre}</h2><p>${ubicacion}</p><p class="form-note">Operación ${compra.operation_id}</p></article>`;
-      })).then(html => html.join(""));
+        const datos = await respuesta.json();
+        if (!datos.compras.length) {
+          contenedor.innerHTML = '<p class="form-note">Todavía no tenés compras confirmadas.</p>';
+          return;
+        }
+
+        const grupos = new Map();
+        for (const compra of datos.compras) {
+          const clave = compra.operation_id || `compra-${compra.id}`;
+          if (!grupos.has(clave)) {
+            grupos.set(clave, {
+              operationId: clave,
+              eventoId: compra.evento_id,
+              fecha: compra.fecha_compra,
+              total: compra.total,
+              entradas: []
+            });
+          }
+          grupos.get(clave).entradas.push(compra);
+        }
+
+        const erroresEvento = new Set();
+        const tarjetas = await Promise.all(Array.from(grupos.values(), async grupo => {
+          let nombre = `Evento ${grupo.eventoId}`;
+          try {
+            const eventoRespuesta = await fetch(`${API}/eventos/${grupo.eventoId}`);
+            if (eventoRespuesta.ok) {
+              const evento = await eventoRespuesta.json();
+              nombre = evento.nombre || nombre;
+            } else {
+              erroresEvento.add(grupo.eventoId);
+            }
+          } catch {
+            erroresEvento.add(grupo.eventoId);
+          }
+
+          const preciosConocidos = grupo.entradas.every(
+            compra => compra.precio_unitario !== null
+          );
+          const totalCalculado = preciosConocidos
+            ? grupo.entradas.reduce(
+              (suma, compra) => suma + compra.precio_unitario,
+              0
+            )
+            : null;
+          const total = grupo.total ?? totalCalculado;
+          const fecha = grupo.fecha
+            ? new Date(grupo.fecha).toLocaleString("es-AR")
+            : "No disponible";
+          const entradas = grupo.entradas.map(compra => {
+            const ubicacion = compra.tipo === "numerada"
+              ? compra.asiento_etiqueta || `Asiento ${compra.asiento_id}`
+              : compra.zona_nombre || `Zona ${compra.zona_id}`;
+            const precio = compra.precio_unitario === null
+              ? "Importe unitario no disponible"
+              : `${moneda(compra.precio_unitario)} por entrada`;
+            return `<li><span>${escapar(ubicacion)}</span><strong>${escapar(precio)}</strong></li>`;
+          }).join("");
+          return `<article class="card panel purchase-card">
+            <p class="eyebrow">${grupo.entradas.length} ${grupo.entradas.length === 1 ? "entrada" : "entradas"}</p>
+            <h2>${escapar(nombre)}</h2>
+            <p class="form-note">Fecha: ${escapar(fecha)}</p>
+            <ul class="confirmation-items">${entradas}</ul>
+            <p class="summary-row confirmation-total"><strong>Total</strong><strong>${total === null ? "Importe no disponible" : moneda(total)}</strong></p>
+            <p class="form-note">Operación ${escapar(grupo.operationId)}</p>
+          </article>`;
+        }));
+        contenedor.innerHTML = tarjetas.join("");
+        if (erroresEvento.size) {
+          contenedor.insertAdjacentHTML(
+            "afterbegin",
+            '<p class="form-note">Algunos nombres de evento no están disponibles; sus compras siguen verificadas por Ventas.</p>'
+          );
+        }
+      } catch {
+        contenedor.innerHTML =
+          '<p class="form-note">No fue posible comunicarse con el servicio de Ventas.</p>';
+      }
     }
     cargar();
   </script>

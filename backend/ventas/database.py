@@ -1,4 +1,5 @@
 import os
+from decimal import Decimal
 
 from sqlalchemy import create_engine, select
 from sqlalchemy.engine import make_url
@@ -49,7 +50,15 @@ class InventarioConflictError(Exception):
 def _normalizar_inventario(asientos, zonas):
     asientos_normalizados = [nombre.strip() for nombre in asientos]
     zonas_normalizadas = [
-        (zona.nombre.strip(), zona.capacidad)
+        (
+            zona.nombre.strip(),
+            zona.capacidad,
+            (
+                Decimal(str(zona.precio_unitario))
+                if zona.precio_unitario is not None
+                else None
+            ),
+        )
         for zona in zonas
     ]
 
@@ -57,10 +66,12 @@ def _normalizar_inventario(asientos, zonas):
         raise ValueError("Los nombres de asiento no pueden estar vacíos")
     if len(asientos_normalizados) != len(set(asientos_normalizados)):
         raise ValueError("No se permiten asientos duplicados")
-    if any(not nombre for nombre, _ in zonas_normalizadas):
+    if any(not nombre for nombre, _, _ in zonas_normalizadas):
         raise ValueError("Los nombres de zona no pueden estar vacíos")
-    if len({nombre for nombre, _ in zonas_normalizadas}) != len(zonas_normalizadas):
+    if len({nombre for nombre, _, _ in zonas_normalizadas}) != len(zonas_normalizadas):
         raise ValueError("No se permiten zonas duplicadas")
+    if any(precio is not None and precio <= 0 for _, _, precio in zonas_normalizadas):
+        raise ValueError("El precio unitario de la zona debe ser positivo")
     if not asientos_normalizados and not zonas_normalizadas:
         raise ValueError("El inventario debe incluir asientos o zonas")
 
@@ -69,23 +80,69 @@ def _normalizar_inventario(asientos, zonas):
 
 def _inventario_coincide(session, evento_id, asientos, zonas):
     asientos_existentes = session.execute(
-        select(Asiento.nombre).where(Asiento.evento_id == evento_id)
-    ).scalars().all()
+        select(
+            Asiento.nombre,
+            Asiento.fila,
+            Asiento.posicion,
+            Asiento.categoria,
+            Asiento.precio_unitario,
+        ).where(Asiento.evento_id == evento_id)
+    ).all()
     zonas_existentes = session.execute(
-        select(Zona.nombre, Zona.disponibilidad_total)
+        select(
+            Zona.nombre,
+            Zona.disponibilidad_total,
+            Zona.precio_unitario,
+        )
         .where(Zona.evento_id == evento_id)
     ).all()
 
     if not asientos_existentes and not zonas_existentes:
         return False
 
+    distribucion_demo = _es_distribucion_demo(asientos)
+    asientos_esperados = []
+    for nombre in asientos:
+        metadatos = (
+            _metadatos_asiento(nombre)
+            if distribucion_demo
+            else (None, None, None, None)
+        )
+        asientos_esperados.append((nombre, *metadatos))
+    asientos_esperados.sort()
+    asientos_actuales = sorted(
+        (
+            asiento.nombre,
+            asiento.fila,
+            asiento.posicion,
+            asiento.categoria,
+            asiento.precio_unitario,
+        )
+        for asiento in asientos_existentes
+    )
     return (
-        sorted(asientos_existentes) == sorted(asientos)
+        asientos_actuales == asientos_esperados
         and sorted(
-            (zona.nombre, zona.disponibilidad_total)
+            (zona.nombre, zona.disponibilidad_total, zona.precio_unitario)
             for zona in zonas_existentes
         ) == sorted(zonas)
     )
+
+
+def _es_distribucion_demo(asientos):
+    return set(asientos) == {f"A{numero}" for numero in range(1, 25)} and len(asientos) == 24
+
+
+def _metadatos_asiento(nombre):
+    numero = int(nombre[1:])
+    fila = "A" if numero <= 8 else "B" if numero <= 16 else "C"
+    posicion = ((numero - 1) % 8) + 1
+    categoria, precio = {
+        "A": ("preferencial", Decimal("500.00")),
+        "B": ("intermedia", Decimal("390.00")),
+        "C": ("economica", Decimal("150.00")),
+    }[fila]
+    return fila, posicion, categoria, precio
 
 
 def registrar_inventario_evento(evento_id, asientos, zonas):
@@ -93,6 +150,7 @@ def registrar_inventario_evento(evento_id, asientos, zonas):
         asientos,
         zonas,
     )
+    distribucion_demo = _es_distribucion_demo(asientos_normalizados)
 
     try:
         with SessionLocal.begin() as session:
@@ -116,21 +174,31 @@ def registrar_inventario_evento(evento_id, asientos, zonas):
                 )
 
             for nombre in asientos_normalizados:
+                fila, posicion, categoria, precio = (
+                    _metadatos_asiento(nombre)
+                    if distribucion_demo
+                    else (None, None, None, None)
+                )
                 session.add(
                     Asiento(
                         evento_id=evento_id,
                         nombre=nombre,
                         estado="disponible",
+                        fila=fila,
+                        posicion=posicion,
+                        categoria=categoria,
+                        precio_unitario=precio,
                     )
                 )
 
-            for nombre, capacidad in zonas_normalizadas:
+            for nombre, capacidad, precio in zonas_normalizadas:
                 session.add(
                     Zona(
                         evento_id=evento_id,
                         nombre=nombre,
                         disponibilidad_total=capacidad,
                         disponible=capacidad,
+                        precio_unitario=precio,
                     )
                 )
     except IntegrityError as error:
@@ -156,6 +224,7 @@ def consultar_inventario_disponible(evento_id):
             .where(
                 Asiento.evento_id == evento_id,
                 Asiento.estado == "disponible",
+                Asiento.precio_unitario.is_not(None),
             )
             .limit(1)
         ).first()
@@ -164,6 +233,7 @@ def consultar_inventario_disponible(evento_id):
             .where(
                 Zona.evento_id == evento_id,
                 Zona.disponible > 0,
+                Zona.precio_unitario.is_not(None),
             )
             .limit(1)
         ).first()
@@ -182,6 +252,7 @@ def consultar_disponibilidad_eventos(evento_ids):
             .where(
                 Asiento.evento_id.in_(ids),
                 Asiento.estado == "disponible",
+                Asiento.precio_unitario.is_not(None),
             )
             .distinct()
         ).all())
@@ -190,6 +261,7 @@ def consultar_disponibilidad_eventos(evento_ids):
             .where(
                 Zona.evento_id.in_(ids),
                 Zona.disponible > 0,
+                Zona.precio_unitario.is_not(None),
             )
             .distinct()
         ).all())
@@ -203,7 +275,15 @@ def consultar_disponibilidad_eventos(evento_ids):
 def consultar_inventario_evento(evento_id):
     with SessionLocal() as session:
         asientos = session.execute(
-            select(Asiento.id, Asiento.nombre, Asiento.estado)
+            select(
+                Asiento.id,
+                Asiento.nombre,
+                Asiento.estado,
+                Asiento.fila,
+                Asiento.posicion,
+                Asiento.categoria,
+                Asiento.precio_unitario,
+            )
             .where(Asiento.evento_id == evento_id)
             .order_by(Asiento.nombre.asc())
         ).all()
@@ -213,6 +293,7 @@ def consultar_inventario_evento(evento_id):
                 Zona.nombre,
                 Zona.disponibilidad_total,
                 Zona.disponible,
+                Zona.precio_unitario,
             )
             .where(Zona.evento_id == evento_id)
             .order_by(Zona.nombre.asc())
@@ -221,7 +302,19 @@ def consultar_inventario_evento(evento_id):
         return {
             "evento_id": evento_id,
             "asientos": [
-                {"id": fila.id, "nombre": fila.nombre, "estado": fila.estado}
+                {
+                    "id": fila.id,
+                    "nombre": fila.nombre,
+                    "estado": fila.estado,
+                    "fila": fila.fila,
+                    "posicion": fila.posicion,
+                    "categoria": fila.categoria,
+                    "precio_unitario": (
+                        float(fila.precio_unitario)
+                        if fila.precio_unitario is not None
+                        else None
+                    ),
+                }
                 for fila in asientos
             ],
             "zonas": [
@@ -230,6 +323,11 @@ def consultar_inventario_evento(evento_id):
                     "nombre": fila.nombre,
                     "capacidad": fila.disponibilidad_total,
                     "disponible": fila.disponible,
+                    "precio_unitario": (
+                        float(fila.precio_unitario)
+                        if fila.precio_unitario is not None
+                        else None
+                    ),
                 }
                 for fila in zonas
             ],
@@ -237,14 +335,27 @@ def consultar_inventario_evento(evento_id):
 
 
 def consultar_compras_cliente(cliente_id):
-    from .models import Compra
+    from .models import Asiento, Compra, OperacionCompra, Zona
 
     with SessionLocal() as session:
         compras = session.execute(
-            select(Compra)
+            select(
+                Compra,
+                OperacionCompra.creada_en,
+                OperacionCompra.total,
+                Asiento.fila,
+                Asiento.posicion,
+                Zona.nombre,
+            )
             .where(Compra.cliente_id == cliente_id)
+            .outerjoin(
+                OperacionCompra,
+                Compra.operacion_id == OperacionCompra.id,
+            )
+            .outerjoin(Asiento, Compra.asiento_id == Asiento.id)
+            .outerjoin(Zona, Compra.zona_id == Zona.id)
             .order_by(Compra.id.desc())
-        ).scalars().all()
+        ).all()
 
         return [
             {
@@ -252,8 +363,25 @@ def consultar_compras_cliente(cliente_id):
                 "evento_id": compra.evento_id,
                 "tipo": compra.tipo,
                 "asiento_id": compra.asiento_id,
+                "asiento_etiqueta": (
+                    f"{fila}{posicion}"
+                    if fila is not None and posicion is not None
+                    else None
+                ),
                 "zona_id": compra.zona_id,
+                "zona_nombre": zona_nombre,
                 "operation_id": compra.operation_id,
+                "precio_unitario": (
+                    float(compra.precio_unitario)
+                    if compra.precio_unitario is not None
+                    else None
+                ),
+                "fecha_compra": (
+                    fecha_compra.isoformat()
+                    if fecha_compra is not None
+                    else None
+                ),
+                "total": float(total) if total is not None else None,
             }
-            for compra in compras
+            for compra, fecha_compra, total, fila, posicion, zona_nombre in compras
         ]

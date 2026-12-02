@@ -20,11 +20,19 @@
 
   <main class="container">
     <section class="card success-panel">
-      <div class="success-icon" aria-hidden="true">✓</div>
-      <p class="eyebrow">Compra confirmada</p>
-      <h1>¡Tu plan ya está listo!</h1>
-      <p class="lede" style="margin-inline:auto">La compra quedó registrada y el inventario fue actualizado.</p>
-      <div class="confirmation-code" id="operation-code">Operación</div>
+      <div class="success-icon" id="confirmation-icon" aria-hidden="true" hidden>✓</div>
+      <p class="eyebrow">Compra</p>
+      <h1 id="confirmation-title">Verificando la operación...</h1>
+      <p class="lede" id="confirmation-message" role="status" aria-live="polite" style="margin-inline:auto">Consultando el historial privado.</p>
+      <div id="confirmation-details" hidden>
+        <p id="confirmation-event"></p>
+        <p id="confirmation-date" class="form-note"></p>
+        <div class="confirmation-code" id="operation-code"></div>
+        <h2>Entradas</h2>
+        <ul class="confirmation-items" id="confirmation-items"></ul>
+        <p class="summary-row confirmation-total"><strong>Total</strong><strong id="confirmation-total"></strong></p>
+      </div>
+      <p class="form-note" id="confirmation-warning" role="status"></p>
       <div class="hero-actions" style="justify-content:center">
         <a class="button" href="index.html">Volver a eventos</a>
         <a class="button secondary" href="mis-compras.html">Ver mis compras</a>
@@ -34,8 +42,98 @@
 
   <footer class="footer"><div class="container footer-row"><span>Ticketera · confirmación de muestra</span><a href="index.html">Explorar eventos</a></div></footer>
   <script>
+    const API = "http://127.0.0.1:8000";
     const operation = new URLSearchParams(location.search).get("operation");
-    document.getElementById("operation-code").textContent = operation || "Compra registrada";
+    const token = localStorage.getItem("ticketera_token");
+    const currency = value => new Intl.NumberFormat("es-AR", {
+      style: "currency",
+      currency: "ARS",
+      maximumFractionDigits: 0
+    }).format(value);
+    const escapeHtml = value => String(value).replace(/[&<>"']/g, character => ({
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      "\"": "&quot;",
+      "'": "&#39;"
+    })[character]);
+
+    async function verificarCompra() {
+      const title = document.getElementById("confirmation-title");
+      const message = document.getElementById("confirmation-message");
+      if (!operation || !token) {
+        title.textContent = "No se pudo verificar la compra";
+        message.textContent = token
+          ? "Falta el identificador de operación."
+          : "Iniciá sesión con la cuenta que realizó la compra.";
+        return;
+      }
+
+      try {
+        const response = await fetch(`${API}/compras/mias`, {
+          headers: {Authorization: `Bearer ${token}`}
+        });
+        if (!response.ok) {
+          throw new Error(`Ventas respondió con estado ${response.status}.`);
+        }
+        const data = await response.json();
+        const entries = data.compras.filter(
+          compra => compra.operation_id === operation
+        );
+        if (!entries.length) {
+          throw new Error("La operación no aparece en el historial de esta cuenta.");
+        }
+
+        const eventId = entries[0].evento_id;
+        const allPricesKnown = entries.every(
+          compra => compra.precio_unitario !== null
+        );
+        const computedTotal = allPricesKnown
+          ? entries.reduce((sum, compra) => sum + compra.precio_unitario, 0)
+          : null;
+        const total = entries[0].total ?? computedTotal;
+        let eventName = `Evento ${eventId}`;
+        let warning = "";
+        try {
+          const eventResponse = await fetch(`${API}/eventos/${eventId}`);
+          if (eventResponse.ok) {
+            const event = await eventResponse.json();
+            eventName = event.nombre || eventName;
+          } else {
+            warning = "No se pudo cargar el nombre del evento.";
+          }
+        } catch {
+          warning = "No se pudo cargar el nombre del evento.";
+        }
+
+        document.getElementById("confirmation-icon").hidden = false;
+        title.textContent = "Compra confirmada";
+        message.textContent = "La operación está registrada en tu historial.";
+        document.getElementById("confirmation-event").textContent = eventName;
+        const date = entries[0].fecha_compra;
+        document.getElementById("confirmation-date").textContent =
+          `Fecha: ${date ? new Date(date).toLocaleString("es-AR") : "No disponible"}`;
+        document.getElementById("operation-code").textContent = operation;
+        document.getElementById("confirmation-items").innerHTML = entries.map(compra => {
+          const location = compra.tipo === "numerada"
+            ? compra.asiento_etiqueta || `Asiento ${compra.asiento_id}`
+            : compra.zona_nombre || `Zona ${compra.zona_id}`;
+          const price = compra.precio_unitario === null
+            ? "Importe unitario no disponible"
+            : `${currency(compra.precio_unitario)} por entrada`;
+          return `<li><span>${escapeHtml(location)}</span><strong>${escapeHtml(price)}</strong></li>`;
+        }).join("");
+        document.getElementById("confirmation-total").textContent =
+          total === null ? "Importe no disponible" : currency(total);
+        document.getElementById("confirmation-details").hidden = false;
+        document.getElementById("confirmation-warning").textContent = warning;
+      } catch (error) {
+        title.textContent = "No se pudo verificar la compra";
+        message.textContent = error.message;
+      }
+    }
+
+    verificarCompra();
   </script>
 </body>
 </html>

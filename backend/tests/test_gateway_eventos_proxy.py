@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 def gateway(monkeypatch):
     monkeypatch.setenv(
         "GATEWAY_DATABASE_URL",
-        "postgresql+psycopg://test:test@localhost/ticketera_gateway",
+        "postgresql+psycopg://test:test@localhost/ticketera_gateway_test",
     )
     monkeypatch.setenv(
         "JWT_SECRET_KEY",
@@ -136,7 +136,11 @@ def test_gateway_coordina_borrador_e_inventario(gateway, monkeypatch):
             "headers": {"Authorization": f"Bearer {jwt}"},
             "json": {
                 "asientos": ["A1"],
-                "zonas": [{"nombre": "General", "capacidad": 3}],
+                "zonas": [{
+                    "nombre": "General",
+                    "capacidad": 3,
+                    "precio_unitario": 150.0,
+                }],
             },
         },
     ]
@@ -183,6 +187,59 @@ def test_listado_de_eventos_se_enruta_y_conserva_el_contrato(
         ("http://catalogo.test/eventos", None),
         ("http://ventas.test/eventos/disponibilidad", {"ids": [71]}),
     ]
+
+
+def test_gateway_reenvia_compra_agrupada_a_ventas(gateway, monkeypatch):
+    client, module = gateway
+    solicitudes = []
+    respuesta_ventas = {
+        "mensaje": "Compra registrada correctamente",
+        "compra": {"operation_id": "op-grupo", "total": 890.0},
+    }
+
+    class FakeClient:
+        def __init__(self, timeout):
+            assert timeout == 5.0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            _ = args
+            return False
+
+        def post(self, url, headers, json):
+            solicitudes.append({
+                "url": url,
+                "headers": headers,
+                "json": json,
+            })
+            return FakeResponse(201, respuesta_ventas)
+
+    monkeypatch.setattr(module.httpx, "Client", FakeClient)
+    jwt = crear_token("cliente")
+
+    respuesta = client.post(
+        "/compras",
+        headers={"Authorization": f"Bearer {jwt}"},
+        json={
+            "operation_id": "op-grupo",
+            "evento_id": 71,
+            "asiento_ids": [101, 109],
+        },
+    )
+
+    assert respuesta.status_code == 201
+    assert respuesta.json() == respuesta_ventas
+    assert solicitudes == [{
+        "url": "http://ventas.test/compras",
+        "headers": {"Authorization": f"Bearer {jwt}"},
+        "json": {
+            "operation_id": "op-grupo",
+            "evento_id": 71,
+            "asiento_ids": [101, 109],
+        },
+    }]
 
 
 def test_fallo_de_ventas_compensa_el_borrador(gateway, monkeypatch):

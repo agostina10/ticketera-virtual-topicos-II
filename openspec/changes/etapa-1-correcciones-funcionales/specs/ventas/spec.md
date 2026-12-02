@@ -43,6 +43,11 @@ Ventas MUST permitir compras únicamente a clientes para eventos publicados y MU
 - **WHEN** el cliente solicita comprarla
 - **THEN** Ventas registra el precio unitario persistido como importe cobrado
 
+#### Scenario: Butaca histórica sin precio asignado
+- **GIVEN** una butaca histórica no tiene un precio persistido
+- **WHEN** el cliente intenta comprarla
+- **THEN** Ventas rechaza la compra sin cambiar su disponibilidad ni registrar una compra
+
 #### Scenario: Precio de acceso general
 - **GIVEN** una zona disponible tiene precio unitario persistido
 - **WHEN** el cliente solicita una cantidad de entradas generales
@@ -134,3 +139,8 @@ Ventas MUST conservar el precio unitario cobrado y la relación de cada entrada 
 - **GIVEN** una compra existente precede a la persistencia de precios
 - **WHEN** se consulta el historial
 - **THEN** Ventas conserva la compra y no inventa un importe histórico que no esté almacenado
+
+#### Scenario: Inventario histórico sin mapeo seguro
+- **GIVEN** un asiento existente no coincide con la distribución conocida A1-A24
+- **WHEN** se aplica la migración de precios
+- **THEN** Ventas conserva su identificador, nombre, estado y compras, deja nulos los nuevos metadatos no verificables y no permite venderlo hasta que tenga un precio asignado

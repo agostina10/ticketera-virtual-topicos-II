@@ -6,7 +6,8 @@ Verificado el 1 de diciembre de 2026:
 
 - Gateway: base `ticketera_gateway`, revisión `0002_gateway_password_reset`.
 - Catálogo: base `ticketera_catalogo`, revisión `0002_catalogo_metadatos`; 69 eventos en total, 54 previos conservados y 15 eventos de afiche publicados.
-- Ventas: base `ticketera_ventas`, revisión `0001_ventas_schema`, tablas `asientos`, `zonas` y `compras`.
+- Ventas principal: no se conectó ni modificó durante esta continuación.
+- Ventas aislada: `ticketera_ventas_test`, revisión `0002_ventas_precios_operaciones`; migración y pruebas verificadas sin alterar sus filas preexistentes.
 - Core: base `ticketera_db`, revisión `099b7437a406`.
 
 Los 15 eventos tienen inventario inicial disponible. La repetición del seed creó cero duplicados. No se eliminaron filas.
@@ -40,7 +41,16 @@ Incluye constraints de precio y capacidad positivos.
 
 ### Ventas
 
-No se prepara una migración nueva. Las tareas pendientes utilizan el esquema existente de `asientos`, `zonas` y `compras`.
+La revisión `0002_ventas_precios_operaciones` agrega metadatos de fila y precio a
+`asientos`, precio unitario a `zonas` y `compras`, y una tabla
+`operaciones_compra` con unicidad por `(cliente_id, operation_id)`. Cada compra
+se vincula con su operación mediante `compras.operacion_id`.
+
+El backfill asigna precios únicamente al inventario numerado canónico A1–A24.
+Los asientos históricos que no admiten un mapeo seguro conservan sus IDs,
+nombres, estados y compras, con metadatos nuevos nulos. Los precios históricos
+de compras que no se almacenaron permanecen nulos; no se reconstruyen con los
+precios actuales.
 
 ## Copias de seguridad verificadas
 
@@ -62,25 +72,23 @@ Set-Location "C:\Users\Win10 1909\Documents\TOPICOSDOS.ING"
 
 ## Migraciones aplicadas
 
-Cargar las variables de `backend/.env` en la sesión de PowerShell sin imprimir sus valores:
+Las revisiones `0002_gateway_password_reset` y `0002_catalogo_metadatos` se
+aplicaron anteriormente a Gateway y Catálogo. No se repitieron durante esta
+continuación.
 
-```powershell
-Set-Location "C:\Users\Win10 1909\Documents\TOPICOSDOS.ING\backend"
-Get-Content .env | ForEach-Object {
-    if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
-        Set-Item "Env:$($matches[1])" $matches[2].Trim().Trim('"').Trim("'")
-    }
-}
-```
+Gateway y Catálogo quedaron en sus revisiones `0002`. La revisión de Ventas
+`0002_ventas_precios_operaciones` se aplicó y validó únicamente en
+`ticketera_ventas_test`, comprobando el nombre efectivo de la base antes de
+operar, el backfill, las restricciones, downgrade/re-upgrade y la conservación
+de identificadores y filas históricas. No se conectó ni migró `ticketera_ventas`
+ni otra base principal. No volver a aplicar esta migración usando `.env`; no
+ejecutar `downgrade` ni limpiar bases existentes.
 
-Los comandos aplicados (y seguros de repetir con Alembic) fueron:
-
-```powershell
-.\.venv\Scripts\python.exe -m alembic -c gateway\alembic.ini upgrade head
-.\.venv\Scripts\python.exe -m alembic -c catalogo\alembic.ini upgrade head
-```
-
-Gateway y Catálogo quedaron en sus revisiones `0002`; Ventas permanece en `0001`. No ejecutar `downgrade` ni limpiar bases existentes.
+La versión y el destino efectivo de Ventas se comprobaron antes de validar la
+migración y las pruebas. Para cualquier validación futura, cargar únicamente
+`backend/.env.test` y confirmar `current_database() =
+ticketera_ventas_test` antes de operar. No se incluyen comandos de migración
+contra `.env` porque las bases principales requieren autorización expresa.
 
 ## Seed de eventos de demostración
 
@@ -194,7 +202,76 @@ Las tres migraciones se aplicaron a las bases aisladas. Los cinco casos de concu
 .\.venv\Scripts\python.exe -m pytest -q tests\test_ventas_service.py -k ventas_postgresql
 ```
 
-La regresión aislada fue `121 passed, 2 deselected`. Se excluyen las pruebas heredadas de `test_compras.py`, `test_eventos.py` y `test_modelos_postgresql.py`, y dos pruebas de autenticación que requieren el esquema monolítico `ticketera_db`; no existe una base aislada para ese esquema y no se apuntó a producción.
+La regresión aislada fue `121 passed, 2 deselected`. Las pruebas heredadas de
+`test_autenticacion.py`, `test_compras.py`, `test_eventos.py` y
+`test_modelos_postgresql.py` requieren el esquema monolítico. No se ejecutaron
+contra `ticketera_db` ni contra otras bases actuales.
+
+### Pruebas heredadas del monolito
+
+Para ejecutarlas, primero debe existir una base PostgreSQL aislada y desechable
+llamada `ticketera_db_test`, con permisos para el usuario de pruebas. No se
+crea ni modifica esa base con estos comandos. La variable
+`TICKETERA_MONOLITH_TEST_DATABASE_URL` debe configurarse localmente con su URL
+completa; no guardar credenciales en el repositorio ni en el historial del
+shell. La guarda de `tests/monolith_database.py` rechaza otros motores o
+nombres de base y comprueba `current_database()` antes de importar la
+aplicación. Si falta la variable, esos módulos se omiten; no se permite el
+fallback a `backend/.env`.
+
+Si la base aislada está vacía y se autorizó prepararla, aplicar su esquema
+desde `backend` usando explícitamente esa URL. La comprobación previa imprime
+solo el nombre de la base y debe terminar correctamente antes de Alembic:
+
+```powershell
+Set-Location "C:\Users\Win10 1909\Documents\TOPICOSDOS.ING\backend"
+if ([string]::IsNullOrWhiteSpace($env:TICKETERA_MONOLITH_TEST_DATABASE_URL)) {
+    throw "Configure TICKETERA_MONOLITH_TEST_DATABASE_URL para ticketera_db_test."
+}
+$env:DATABASE_URL = $env:TICKETERA_MONOLITH_TEST_DATABASE_URL
+.\.venv\Scripts\python.exe -c "import os; from sqlalchemy import create_engine, text; from sqlalchemy.engine import make_url; url=make_url(os.environ['DATABASE_URL']); assert url.get_backend_name() == 'postgresql' and url.database == 'ticketera_db_test', 'URL fuera de la base aislada'; engine=create_engine(url); connection=engine.connect(); actual=connection.execute(text('SELECT current_database()')).scalar_one(); connection.close(); engine.dispose(); assert actual == 'ticketera_db_test', 'La conexión efectiva no apunta a ticketera_db_test'; print(actual)"
+if ($LASTEXITCODE -ne 0) { throw "Verificación de destino fallida; no ejecutar Alembic ni pytest." }
+.\.venv\Scripts\python.exe -m alembic upgrade head
+if ($LASTEXITCODE -ne 0) { throw "No se pudo preparar el esquema monolítico aislado." }
+.\.venv\Scripts\python.exe -m pytest -q tests\test_autenticacion.py tests\test_compras.py tests\test_eventos.py tests\test_modelos_postgresql.py
+```
+
+La migración `099b7437a406` crea las tablas del esquema heredado. Las pruebas
+de compras y eventos agregan datos con identificadores de prueba; utilizar una
+base aislada dedicada y conservarla entre ejecuciones o aprovisionar otra base
+desechable. No limpiar datos automáticamente ni ejecutar estas instrucciones
+con `.env`, `ticketera_db` u otra base principal.
+
+En esta continuación no se configuró ni verificó `ticketera_db_test`, no se
+aplicó su esquema y las pruebas heredadas no se ejecutaron contra una base.
+
+### Verificación automatizada aislada
+
+En la validación de esta continuación, las tres conexiones de `.env.test` se
+comprobaron por nombre configurado y con `SELECT current_database()` antes de
+ejecutar la regresión:
+
+- `ticketera_gateway_test`
+- `ticketera_catalogo_test`
+- `ticketera_ventas_test`
+
+Resultados:
+
+- `python -m pytest -q tests`: `153 passed, 7 skipped`; los skips corresponden
+  a las pruebas heredadas protegidas porque no se configuró
+  `TICKETERA_MONOLITH_TEST_DATABASE_URL`. Se ejecutaron las pruebas PostgreSQL
+  de concurrencia e idempotencia únicamente contra `ticketera_ventas_test`.
+- Tras corregir las etiquetas del historial,
+  `python -m pytest -q tests\test_ventas_service.py -k historial`:
+  `4 passed, 42 deselected`.
+- `python preflight_etapa1.py`: correcto; 35 eventos, metadatos cotejados y
+  afiches presentes.
+- `openspec validate etapa-1-correcciones-funcionales --strict --type change`:
+  válido.
+- `git diff --check`: sin errores.
+
+La suite reportó una advertencia deprecada de `starlette.testclient` sobre
+`httpx`; no afectó el resultado.
 
 ## APIs públicas principales
 
@@ -221,6 +298,134 @@ La regresión aislada fue `121 passed, 2 deselected`. Se excluyen las pruebas he
 Filtros de catálogo: `nombre`, `ciudad`, `categoria`, `fecha`.
 
 Las operaciones protegidas reciben `Authorization: Bearer <JWT>`.
+
+### Contratos de inventario y compra en Ventas
+
+`GET /eventos/{id}/inventario` devuelve los asientos y zonas con disponibilidad
+y precios persistidos. Para el inventario numerado canónico, A1–A8 cuestan ARS
+500 por asiento, A9–A16 ARS 390 y A17–A24 ARS 150. Las zonas generales incluyen
+`precio_unitario` y disponibilidad actual.
+
+`POST /compras` acepta una butaca individual existente:
+
+```json
+{
+  "operation_id": "op-demo-001",
+  "evento_id": 123,
+  "asiento_id": 101
+}
+```
+
+También acepta una selección agrupada de butacas:
+
+```json
+{
+  "operation_id": "op-demo-002",
+  "evento_id": 123,
+  "asiento_ids": [101, 109]
+}
+```
+
+O una cantidad de entradas generales:
+
+```json
+{
+  "operation_id": "op-demo-003",
+  "evento_id": 123,
+  "zona_id": 45,
+  "cantidad": 2
+}
+```
+
+La compra agrupada confirma todas las entradas en una transacción; si falta
+disponibilidad para cualquier asiento o unidad, no se registra ninguna. Ventas
+ignora cualquier `precio_unitario` enviado por el cliente y calcula los
+importes desde su inventario persistido.
+
+Una compra individual devuelve `compra` con el precio cobrado. Una operación
+con varias entradas devuelve el detalle completo y su total:
+
+```json
+{
+  "mensaje": "Compra registrada correctamente",
+  "compra": {
+    "id": 501,
+    "evento_id": 123,
+    "tipo": "numerada",
+    "asiento_id": 101,
+    "zona_id": null,
+    "operation_id": "op-demo-001",
+    "precio_unitario": 500.0,
+    "idempotente": false
+  }
+}
+```
+
+Para una compra agrupada, la respuesta completa tiene esta forma:
+
+```json
+{
+  "mensaje": "Compra registrada correctamente",
+  "compra": {
+    "evento_id": 123,
+    "operation_id": "op-demo-002",
+    "compras": [
+      {
+        "id": 502,
+        "evento_id": 123,
+        "tipo": "numerada",
+        "asiento_id": 101,
+        "zona_id": null,
+        "operation_id": "op-demo-002",
+        "precio_unitario": 500.0
+      },
+      {
+        "id": 503,
+        "evento_id": 123,
+        "tipo": "numerada",
+        "asiento_id": 109,
+        "zona_id": null,
+        "operation_id": "op-demo-002",
+        "precio_unitario": 390.0
+      }
+    ],
+    "total": 890.0,
+    "idempotente": false
+  }
+}
+```
+
+Un replay idéntico por cliente y `operation_id` devuelve el resultado existente
+con estado HTTP `200`; el mismo identificador con evento o selección diferente
+se rechaza con `409`. El orden de los asientos no cambia la identidad de la
+operación.
+
+`GET /compras/mias` devuelve por entrada `precio_unitario`, `fecha_compra` y el
+`total` de su operación. Los metadatos de operación se repiten en cada entrada
+agrupada. Para compras históricas cuyo importe o fecha real no se almacenó, el
+valor correspondiente es `null`; no se infiere del precio actual ni de la fecha
+de migración.
+
+### Flujo frontend de compra e historial
+
+Las páginas usan el identificador de evento y la operación persistida:
+
+| Página | Ruta | Comportamiento |
+|---|---|---|
+| Detalle | `mockups/evento.html?id={evento_id}` | Consulta `GET /eventos/{id}` e inventario; un evento agotado o sin precios vendibles no permite continuar. |
+| Selección | `mockups/entradas.html?id={evento_id}` | Permite seleccionar asientos o cantidad general; el resumen usa precios y disponibilidad de Ventas. |
+| Confirmación | `mockups/confirmacion.html?operation={operation_id}` | Consulta `GET /compras/mias` con el JWT y muestra solo la operación propia que coincide exactamente. |
+| Historial | `mockups/mis-compras.html` | Agrupa entradas por `operation_id` y muestra fecha, entradas, precios unitarios y total de cada operación propia. |
+
+La confirmación solo muestra éxito si Ventas devuelve la operación en el
+historial autenticado. El frontend no acepta un `cliente_id` para consultar
+compras ajenas. Para importes o fechas históricas desconocidos se muestra
+“No disponible”; no se reconstruyen con datos actuales.
+
+El historial incluye `asiento_etiqueta` (por ejemplo, `B1`) y `zona_nombre`
+para presentar la ubicación, además de los identificadores. Si un asiento
+histórico no tiene fila y posición verificables, la etiqueta será `null` y el
+frontend conservará el fallback al identificador del asiento.
 
 ## Autenticación y matriz de permisos
 
@@ -266,60 +471,93 @@ Ejemplo protegido (reemplace `<JWT>` en una terminal; no guarde tokens en Git):
 curl.exe -H "Authorization: Bearer <JWT>" http://127.0.0.1:8000/administrador/usuarios
 ```
 
-## Inicio manual seguro
+## Inicio seguro de la demostración
 
-Usar las bases aisladas para que los registros y compras de prueba no escriban en las bases actuales. En cada una de tres terminales de PowerShell, cargar `backend/.env.test` sin mostrar sus valores:
-
-```powershell
-Set-Location "C:\Users\Win10 1909\Documents\TOPICOSDOS.ING\backend"
-Get-Content .env.test | ForEach-Object {
-    if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
-        Set-Item "Env:$($matches[1])" $matches[2].Trim().Trim('"').Trim("'")
-    }
-}
-$env:DATABASE_URL = $env:VENTAS_DATABASE_URL
-$env:CATALOGO_URL = "http://127.0.0.1:8002"
-$env:VENTAS_URL = "http://127.0.0.1:8003"
-.\.venv\Scripts\python.exe -m uvicorn gateway.main:app --host 127.0.0.1 --port 8000
-```
+Desde la raíz del proyecto, iniciar los cuatro servicios con el entorno aislado:
 
 ```powershell
-Set-Location "C:\Users\Win10 1909\Documents\TOPICOSDOS.ING\backend"
-Get-Content .env.test | ForEach-Object {
-    if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
-        Set-Item "Env:$($matches[1])" $matches[2].Trim().Trim('"').Trim("'")
-    }
-}
-$env:DATABASE_URL = $env:VENTAS_DATABASE_URL
-$env:CATALOGO_URL = "http://127.0.0.1:8002"
-$env:VENTAS_URL = "http://127.0.0.1:8003"
-.\.venv\Scripts\python.exe -m uvicorn catalogo.main:app --host 127.0.0.1 --port 8002
+Set-Location "C:\Users\Win10 1909\Documents\TOPICOSDOS.ING"
+.\scripts\demo.ps1 -Action Start
 ```
+
+El comando carga `backend/.env.test` sin imprimir variables, verifica que las
+tres URLs apunten a `ticketera_gateway_test`, `ticketera_catalogo_test` y
+`ticketera_ventas_test`, y comprueba los puertos 8000, 8002, 8003 y 5500 antes
+de lanzar procesos. No ejecuta migraciones ni seeds. Si alguno de esos puertos
+está ocupado, cancela el inicio antes de arrancar cualquier servicio.
+
+Consultar el estado y detener solo los procesos registrados por el script:
 
 ```powershell
-Set-Location "C:\Users\Win10 1909\Documents\TOPICOSDOS.ING\backend"
-Get-Content .env.test | ForEach-Object {
-    if ($_ -match '^\s*([A-Za-z_][A-Za-z0-9_]*)=(.*)$') {
-        Set-Item "Env:$($matches[1])" $matches[2].Trim().Trim('"').Trim("'")
-    }
-}
-$env:DATABASE_URL = $env:VENTAS_DATABASE_URL
-$env:CATALOGO_URL = "http://127.0.0.1:8002"
-$env:VENTAS_URL = "http://127.0.0.1:8003"
-.\.venv\Scripts\python.exe -m uvicorn ventas.main:app --host 127.0.0.1 --port 8003
+.\scripts\demo.ps1 -Action Status
+.\scripts\demo.ps1 -Action Stop
 ```
 
-Abrir `mockups/index.html` directamente o servir `mockups/` con VS Code Live Server. Si se usa `backend/.env` en vez de `.env.test`, las operaciones manuales persistirán en las bases actuales.
+Cada servicio debe devolver HTTP 200 en `/health`; el frontend se verifica en
+`http://127.0.0.1:5500/`. Los logs de inicio quedan en la carpeta temporal del
+usuario; un error de health check muestra su ruta para troubleshooting.
 
-No iniciar el Gateway y el Core legado simultáneamente en el puerto 8000.
+Si el inicio falla, revisar primero `-Action Status`, los logs indicados y la
+disponibilidad de los cuatro puertos. `-Action Stop` solo detiene procesos cuyo
+PID, hora de inicio, ejecutable y comando coinciden con el registro del script;
+no termina procesos ajenos. No iniciar el Gateway y el Core legado
+simultáneamente en el puerto 8000.
 
-## Pruebas manuales mínimas
+## Lista de aceptación manual
 
-1. Registrar una cuenta nueva.
-2. Repetir el registro con el mismo correo y verificar el mensaje de duplicado.
-3. Iniciar sesión con credenciales válidas e inválidas.
-4. Filtrar eventos por ciudad, categoría y fecha.
-5. Abrir detalle de un evento y consultar inventario.
-6. Confirmar una entrada numerada o general.
-7. Recargar el detalle y verificar el inventario actualizado.
-8. Consultar el historial con el mismo usuario.
+Ejecutar con Gateway, Catálogo y Ventas apuntando a las bases aisladas de
+`.env.test`; no usar `backend/.env` para estas pruebas.
+
+1. Registrar una cuenta y repetir el registro con el mismo correo; verificar
+   validaciones, mensaje de duplicado e inicio de sesión.
+2. Filtrar el catálogo por ciudad, categoría y fecha; abrir
+   `evento.html?id={evento_id}` y comprobar que el detalle conserva ese ID.
+3. Desde el detalle, abrir `entradas.html?id={evento_id}`; comprobar que los
+   asientos ocupados/sin precio y las zonas agotadas no se pueden seleccionar.
+4. Combinar butacas de filas con precios distintos; verificar el total y que
+   `POST /compras` contiene `asiento_ids` y `operation_id`, sin precios del
+   cliente.
+5. Para acceso general, probar cantidad cero, una cantidad mayor a la
+   disponibilidad y una cantidad válida; solo la última puede confirmarse y
+   debe enviar `zona_id` y `cantidad`.
+6. Intentar confirmar sin iniciar sesión; comprobar el aviso y que no se envía
+   el POST de compra.
+7. Provocar un conflicto de disponibilidad; comprobar el mensaje, la limpieza
+   de la selección y la recarga del inventario.
+8. Tras una compra válida, abrir `confirmacion.html?operation={operation_id}`;
+   verificar entradas, precios, fecha y total devueltos por Ventas. Una
+   operación ajena a la sesión no debe aparecer como confirmada.
+9. Abrir `mis-compras.html` con el mismo cliente; comprobar agrupación por
+   operación, precios unitarios y total, y que una cuenta distinta solo vea su
+   propio historial.
+10. Para registros históricos sin precio o fecha almacenados, comprobar que se
+    indica “No disponible” y que no se usan precios actuales ni fechas de
+    migración.
+
+### Resultado de aceptación manual en esta continuación
+
+Se iniciaron Gateway, Catálogo, Ventas y el frontend con `scripts/demo.ps1`;
+los cuatro health checks respondieron correctamente y las conexiones
+correspondieron a las bases `_test`.
+
+- Registro, rechazo de correo duplicado, inicio de sesión y navegación de
+  cliente: correctos.
+- Filtros combinados de ciudad, categoría y fecha, detalle por ID e imagen:
+  correctos.
+- Selección numerada: se corrigió la etiqueta visual para mostrar A1-A8,
+  B1-B8 y C1-C8 aunque Ventas conserve sus nombres históricos. A1+B1 totalizó
+  ARS 890; el POST real incluyó solo IDs de asiento y `operation_id`, sin
+  precios del cliente. La compra se confirmó y apareció agrupada en el
+  historial con etiquetas, precios, fecha y total.
+- Tras recargar, A1 y B1 aparecieron ocupados. La cuenta de otro cliente vio
+  historial vacío y no pudo verificar la operación ajena. Sin sesión, la
+  confirmación mostró el aviso y no emitió POST.
+- Un 409 controlado desde el navegador limpió la selección y recargó el
+  inventario.
+- Al inicio no había zonas generales disponibles. Con autorización, se creó
+  un evento y una zona nuevos únicamente en `ticketera_catalogo_test` y
+  `ticketera_ventas_test` (4 unidades a ARS 250), sin modificar ni borrar
+  registros existentes. Desde el navegador, 0 y 5/4 quedaron bloqueados; la
+  compra real de 3 unidades envió `evento_id`, `zona_id`, `cantidad` y
+  `operation_id`, sin precio del cliente. Confirmación e historial mostraron
+  tres entradas de ARS 250, total ARS 750; Ventas reflejó 1 unidad restante.
