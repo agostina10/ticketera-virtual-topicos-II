@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mi perfil | Ticketera</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="auth-ui.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-row">
+      <a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">T</span>ticketera</a>
+      <nav class="main-nav" aria-label="Navegación principal">
+        <a href="index.html">Eventos</a><a href="organizador.html">Organizador</a><a href="usuarios.html">Administración</a><a href="acceso.html">Ingresar</a>
+      </nav>
+    </div>
+  </header>
+  <main class="container">
+    <div class="dashboard-top"><div><p class="eyebrow">Mi cuenta</p><h1>Mi perfil</h1><p class="lede">Información de tu cuenta.</p></div></div>
+    <section class="card panel"><div class="form-stack">
+      <div class="field"><label>Nombre y apellido</label><input id="nombre-perfil" readonly></div>
+      <div class="field"><label>Correo electrónico</label><input id="email-perfil" readonly></div>
+      <div class="field"><label>Tipo de usuario</label><input id="rol-perfil" readonly></div>
+      <p class="form-note" id="estado" role="status"></p>
+    </div></section>
+  </main>
+  <script>
+  (async () => {
+    const estado = document.getElementById("estado");
+    try {
+      const r = await fetch("http://127.0.0.1:8000/perfil", {headers:{Authorization:`Bearer ${localStorage.getItem("ticketera_token")}`}});
+      if (!r.ok) throw Error("No se pudo consultar el perfil. Volvé a iniciar sesión.");
+      const {usuario:u} = await r.json();
+      document.getElementById("nombre-perfil").value = u.nombre;
+      document.getElementById("email-perfil").value = u.email;
+      document.getElementById("rol-perfil").value = ({cliente:"Cliente",event_owner:"Organizador",administrador:"Administrador"})[u.rol] || u.rol;
+    } catch(e) { estado.textContent = e.message; }
+  })();
+  </script>
+  <footer class="footer"><div class="container footer-row"><span>Ticketera · mi perfil</span><a href="index.html">Volver al sitio</a></div></footer>
+</body>
+</html>

@@ -28,10 +28,11 @@
       <span class="pill">Acceso administrador</span>
     </div>
 
-    <div class="stat-grid" aria-label="Resumen ficticio de usuarios">
-      <article class="card stat-card"><span>Total de usuarios</span><strong>128</strong></article>
-      <article class="card stat-card"><span>Clientes</span><strong>116</strong></article>
-      <article class="card stat-card"><span>Organizadores</span><strong>11</strong></article>
+    <div class="stat-grid" aria-label="Resumen de usuarios">
+      <article class="card stat-card"><span>Total de usuarios</span><strong id="total">—</strong></article>
+      <article class="card stat-card"><span>Clientes</span><strong id="clientes">—</strong></article>
+      <article class="card stat-card"><span>Organizadores</span><strong id="organizadores">—</strong></article>
+      <article class="card stat-card"><span>Administradores</span><strong id="administradores">—</strong></article>
     </div>
 
     <section aria-labelledby="listado-usuarios">
@@ -52,31 +53,56 @@
 
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Usuario</th><th>Rol</th><th>Estado</th><th>Alta</th><th>Acciones</th></tr></thead>
-          <tbody>
-            <tr>
-              <td><div class="user-cell"><span class="avatar">ML</span><span><strong>Martina López</strong><small>martina.lopez@correo.test</small></span></div></td>
-              <td><span class="pill neutral">Cliente</span></td><td>Activo</td><td>12 feb. 2026</td><td><a class="text-link" href="#listado-usuarios">Ver perfil</a></td>
-            </tr>
-            <tr>
-              <td><div class="user-cell"><span class="avatar">RS</span><span><strong>Río Sur Producciones</strong><small>hola@riosur.test</small></span></div></td>
-              <td><span class="pill">Organizador</span></td><td>Activo</td><td>04 ene. 2026</td><td><a class="text-link" href="#listado-usuarios">Ver perfil</a></td>
-            </tr>
-            <tr>
-              <td><div class="user-cell"><span class="avatar">JN</span><span><strong>Julián Navarro</strong><small>julian.navarro@correo.test</small></span></div></td>
-              <td><span class="pill neutral">Cliente</span></td><td>Activo</td><td>28 dic. 2025</td><td><a class="text-link" href="#listado-usuarios">Ver perfil</a></td>
-            </tr>
-            <tr>
-              <td><div class="user-cell"><span class="avatar">AP</span><span><strong>Agustina Paz</strong><small>agustina.paz@ticketera.test</small></span></div></td>
-              <td><span class="pill warning">Administrador</span></td><td>Activo</td><td>02 nov. 2025</td><td><a class="text-link" href="#listado-usuarios">Ver perfil</a></td>
-            </tr>
-          </tbody>
+          <thead><tr><th>Usuario</th><th>Rol</th><th>Acciones</th></tr></thead>
+          <tbody id="lista-usuarios"></tbody>
         </table>
       </div>
-      <p class="form-note" style="margin-top: 14px">Búsqueda, filtros y acciones son visuales; no se modifica ninguna cuenta.</p>
+      <p id="estado" role="status" class="form-note" style="margin-top: 14px"></p>
     </section>
   </main>
 
   <footer class="footer"><div class="container footer-row"><span>Ticketera · administración de usuarios</span><a href="index.html">Volver al sitio</a></div></footer>
-</body>
+<script>
+const etiquetas = {cliente:"Cliente",event_owner:"Organizador",administrador:"Administrador"};
+let cuentas = [];
+const estado = document.getElementById("estado");
+const headers = {Authorization:`Bearer ${localStorage.getItem("ticketera_token")}`,"Content-Type":"application/json"};
+function mostrar() {
+  const texto = document.getElementById("filtro").value.toLowerCase();
+  const filtro = document.getElementById("rol").value;
+  const lista = document.getElementById("lista-usuarios"); lista.replaceChildren();
+  for (const u of cuentas) {
+    if (!(u.nombre+" "+u.email).toLowerCase().includes(texto) || (filtro !== "Todos los roles" && etiquetas[u.rol] !== filtro)) continue;
+    const tr = lista.insertRow(); const datos = tr.insertCell();
+    const nombre = document.createElement("strong"); nombre.textContent = u.nombre;
+    const correo = document.createElement("small"); correo.textContent = u.email;
+    datos.append(nombre, document.createElement("br"), correo);
+    tr.insertCell().textContent = etiquetas[u.rol] || u.rol;
+    const accion = tr.insertCell(); const select = document.createElement("select");
+    for (const [valor,label] of Object.entries(etiquetas)) select.add(new Option(label,valor));
+    select.value = u.rol; accion.append(select);
+    const boton = document.createElement("button"); boton.className = "button secondary"; boton.textContent = "Guardar rol"; accion.append(boton);
+    boton.onclick = async () => {
+      if (!confirm("¿Confirmar cambio de rol?")) return;
+      boton.disabled = true;
+      try {
+        const r = await fetch(`http://127.0.0.1:8000/administrador/usuarios/${u.id}/rol`,{method:"PATCH",headers,body:JSON.stringify({rol:select.value})});
+        if (!r.ok) {const d=await r.json(); throw Error(typeof d.detail === "string" ? d.detail : "No se pudo cambiar el rol");}
+        await cargar(); estado.textContent = "Rol actualizado.";
+      } catch(e) {estado.textContent=e.message;} finally {boton.disabled=false;}
+    };
+  }
+}
+async function cargar() {
+  const r=await fetch("http://127.0.0.1:8000/administrador/usuarios",{headers});
+  if(!r.ok) throw Error("No se pudo consultar usuarios.");
+  cuentas=(await r.json()).usuarios;
+  document.getElementById("total").textContent=cuentas.length;
+  for(const [id,rol] of [["clientes","cliente"],["organizadores","event_owner"],["administradores","administrador"]]) document.getElementById(id).textContent=cuentas.filter(u=>u.rol===rol).length;
+  mostrar();
+}
+document.getElementById("filtro").addEventListener("input",mostrar);
+document.getElementById("rol").addEventListener("change",mostrar);
+cargar().catch(e=>estado.textContent=e.message);
+</script></body>
 </html>

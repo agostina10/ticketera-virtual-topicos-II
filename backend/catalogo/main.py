@@ -15,6 +15,7 @@ from .database import (
     consultar_publicacion_evento,
     consultar_propiedad_y_estado_evento,
     consultar_todos_los_eventos,
+    consultar_eventos_del_organizador,
     actualizar_evento_administrativo,
     eliminar_evento_borrador,
     guardar_evento,
@@ -265,3 +266,16 @@ def compensar_borrador(
         )
 
     return Response(status_code=204)
+
+
+@app.get("/organizador/eventos")
+def listar_eventos_del_organizador(
+    usuario=Depends(requerir_roles("event_owner", "administrador")),
+):
+    organizador_id = int(usuario["sub"])
+    eventos = consultar_eventos_del_organizador(organizador_id)
+
+    return {
+        "total": len(eventos),
+        "eventos": eventos,
+    }

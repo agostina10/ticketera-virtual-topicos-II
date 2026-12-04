@@ -259,3 +259,31 @@ def eliminar_evento_borrador(evento_id, organizador_id):
         )
 
         return resultado.rowcount == 1
+
+
+def consultar_eventos_del_organizador(organizador_id):
+    with SessionLocal() as session:
+        eventos = session.execute(
+            select(Evento)
+            .where(Evento.organizador_id == organizador_id)
+            .order_by(Evento.fecha.asc(), Evento.id.asc())
+        ).scalars().all()
+
+        return [
+            {
+                "id": evento.id,
+                "nombre": evento.nombre,
+                "descripcion": evento.descripcion,
+                "fecha": evento.fecha,
+                "lugar": evento.lugar,
+                "ciudad": evento.ciudad,
+                "categoria": evento.categoria,
+                "precio": float(evento.precio),
+                "imagen": evento.imagen,
+                "capacidad": evento.capacidad,
+                "modalidad": evento.modalidad,
+                "organizador_id": evento.organizador_id,
+                "estado": evento.estado,
+            }
+            for evento in eventos
+        ]

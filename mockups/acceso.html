@@ -62,7 +62,11 @@
             <label for="password-confirmar">Confirmar contraseña</label>
             <input id="password-confirmar" type="password" placeholder="Repetí tu contraseña">
           </div>
-          <button class="button secondary" type="button" id="register-button">Crear cuenta de cliente</button>
+          <div class="field">
+            <label for="rol-registro">Tipo de usuario</label>
+            <input id="rol-registro" readonly value="Cliente">
+          </div>
+          <button class="button secondary" type="button" id="register-button">Crear cuenta</button>
           <p class="form-note" id="register-message" role="status"></p>
         </div>
       </section>
@@ -78,7 +82,13 @@
     </aside>
   </main>
 
-  <footer class="footer"><div class="container footer-row"><span>Ticketera · acceso de muestra</span><a href="index.html">Ir a eventos</a></div></footer>
+  <footer class="footer">
+    <div class="container footer-row">
+      <span>Ticketera · acceso de muestra</span>
+      <a href="index.html">Ir a eventos</a>
+    </div>
+  </footer>
+
   <script>
     const API = "http://127.0.0.1:8000";
 
@@ -89,19 +99,24 @@
           datos: {detail: "No se pudo conectar con el servidor."}
         };
       }
+
       const datos = await respuesta.json().catch(() => ({}));
-      return { ok: respuesta.ok, datos };
+
+      return {ok: respuesta.ok, datos};
     }
 
     function mensajeDeError(detalle, alternativo) {
       if (typeof detalle === "string") return detalle;
+
       const errores = Array.isArray(detalle) ? detalle : [detalle];
+
       const nombres = {
         nombre: "Nombre",
         email: "Correo electrónico",
         contrasena: "Contraseña",
         confirmar_contrasena: "Confirmación de contraseña"
       };
+
       const mensajes = errores.map(error => {
         if (typeof error === "string") return error;
         if (!error || typeof error !== "object") return "";
@@ -109,7 +124,9 @@
         const campo = Array.isArray(error.loc)
           ? nombres[error.loc[error.loc.length - 1]]
           : null;
+
         let mensaje = typeof error.msg === "string" ? error.msg : "";
+
         mensaje = mensaje.replace(/^Value error,\s*/i, "");
 
         if (/valid email address|email address is not valid/i.test(mensaje)) {
@@ -119,9 +136,11 @@
         } else if (/at least 8 characters/i.test(mensaje)) {
           mensaje = "La contraseña debe tener al menos 8 caracteres.";
         }
+
         return campo && !mensaje.startsWith(`${campo}:`)
           ? `${campo}: ${mensaje}`
           : mensaje;
+
       }).filter(Boolean);
 
       return mensajes.length ? mensajes.join(" ") : alternativo;
@@ -129,7 +148,9 @@
 
     document.getElementById("login-button").addEventListener("click", async () => {
       const mensaje = document.getElementById("login-message");
+
       mensaje.textContent = "Iniciando sesión...";
+
       const respuesta = await leerRespuesta(await fetch(`${API}/login`, {
         method: "POST",
         headers: {"Content-Type": "application/json"},
@@ -138,6 +159,7 @@
           contrasena: document.getElementById("password-login").value
         })
       }).catch(() => null));
+
       if (!respuesta || !respuesta.ok) {
         mensaje.textContent = mensajeDeError(
           respuesta?.datos?.detail,
@@ -145,29 +167,67 @@
         );
         return;
       }
-      localStorage.setItem("ticketera_token", respuesta.datos.access_token);
-      localStorage.setItem("ticketera_usuario", JSON.stringify(respuesta.datos.usuario));
+
+      localStorage.setItem(
+        "ticketera_token",
+        respuesta.datos.access_token
+      );
+
+      localStorage.setItem(
+        "ticketera_usuario",
+        JSON.stringify(respuesta.datos.usuario)
+      );
+
       window.location.href = "index.html";
     });
 
+    function actualizarRol() {
+      const email = document
+        .getElementById("email-registro")
+        .value.trim().toLowerCase();
+
+      const dominio = email.includes("@")
+        ? email.split("@").pop()
+        : "";
+
+      const rol =
+        dominio === "administrador.tkt.com"
+          ? "Administrador"
+          : dominio === "organizador.tkt.com"
+            ? "Organizador"
+            : "Cliente";
+
+      document.getElementById("rol-registro").value = rol;
+    }
+
+    document.getElementById("email-registro")
+      .addEventListener("input", actualizarRol);
+
+    actualizarRol();
+
     document.getElementById("register-button").addEventListener("click", async () => {
       const mensaje = document.getElementById("register-message");
+
       const contraseña = document.getElementById("password-registro").value;
+
       const confirmación = document.getElementById("password-confirmar").value;
+
       if (contraseña !== confirmación) {
         mensaje.textContent = "Las contraseñas no coinciden.";
         return;
       }
+
       const respuesta = await leerRespuesta(await fetch(`${API}/usuarios`, {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({
           nombre: document.getElementById("nombre").value,
-          email: document.getElementById("email-registro").value,
+          email: document.getElementById("email-registro").value.trim().toLowerCase(),
           contrasena: contraseña,
           confirmar_contrasena: confirmación
         })
       }).catch(() => null));
+
       if (!respuesta || !respuesta.ok) {
         mensaje.textContent = mensajeDeError(
           respuesta?.datos?.detail,
@@ -175,20 +235,33 @@
         );
         return;
       }
+
       mensaje.textContent = respuesta.datos.mensaje ||
         "Cuenta creada correctamente. Iniciá sesión para continuar";
-      ["nombre", "email-registro", "password-registro", "password-confirmar"]
-        .forEach(id => document.getElementById(id).value = "");
+
+      [
+        "nombre",
+        "email-registro",
+        "password-registro",
+        "password-confirmar"
+      ].forEach(id => {
+        document.getElementById(id).value = "";
+      });
+
+      actualizarRol();
     });
 
     document.getElementById("olvide-password").addEventListener("click", async (evento) => {
       evento.preventDefault();
+
       const email = document.getElementById("email-login").value.trim();
+
       const respuesta = await leerRespuesta(await fetch(`${API}/password-recovery/request`, {
         method: "POST",
         headers: {"Content-Type": "application/json"},
         body: JSON.stringify({email})
       }).catch(() => null));
+
       document.getElementById("login-message").textContent =
         respuesta?.datos?.mensaje || "Si la cuenta existe, recibirás instrucciones de recuperación.";
     });

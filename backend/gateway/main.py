@@ -1,4 +1,3 @@
-
 import os
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -19,6 +18,7 @@ from app.usuarios import (
     RolUsuario,
     Usuario,
     UsuarioAdministrado,
+    determinar_rol_por_email,
 )
 from app.seguridad import (
     verificar_contrasena,
@@ -188,19 +188,27 @@ def verificar_rol(rol: str):
 @app.post("/usuarios", status_code=201)
 def registrar_usuario(usuario: Usuario):
     usuario.email = usuario.email.strip().lower()
+    rol = determinar_rol_por_email(usuario.email).value
     _guardar_usuario(
         usuario.nombre,
         usuario.email,
-        "cliente",
+        rol,
         usuario.contrasena,
     )
-
     return {
         "mensaje": "Cuenta creada correctamente. Iniciá sesión para continuar",
         "nombre": usuario.nombre,
         "email": usuario.email,
-        "rol": "cliente",
+        "rol": rol,
     }
+
+
+@app.get("/perfil")
+def consultar_perfil(usuario=Depends(requerir_roles("administrador", "event_owner", "cliente"))):
+    for cuenta in listar_usuarios():
+        if int(cuenta["id"]) == int(usuario["sub"]):
+            return {"usuario": {campo: cuenta[campo] for campo in ("id", "nombre", "email", "rol")}}
+    raise HTTPException(status_code=404, detail="Usuario no encontrado")
 
 
 # Inicio de sesión y generación de JWT
@@ -710,3 +718,18 @@ def consultar_mis_compras(
         raise HTTPException(status_code=error.response.status_code, detail="No se pudo consultar el historial")
     except (httpx.RequestError, ValueError):
         raise HTTPException(status_code=503, detail="El servicio de Ventas no está disponible")
+@app.get("/organizador/eventos")
+def listar_eventos_del_organizador(
+    usuario=Depends(requerir_roles("event_owner", "administrador")),
+    credenciales=Depends(autenticacion_bearer),
+):
+    respuesta = _solicitar_servicio(
+        "GET",
+        f"{CATALOGO_URL}/organizador/eventos",
+        credenciales.credentials,
+    )
+
+    return JSONResponse(
+        status_code=respuesta.status_code,
+        content=respuesta.json(),
+    )

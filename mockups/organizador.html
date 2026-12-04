@@ -1,69 +1,59 @@
 <!doctype html>
 <html lang="es">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Panel del organizador | Ticketera</title>
-  <link rel="stylesheet" href="styles.css">
-  <script src="auth-ui.js" defer></script>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel del organizador | Ticketera</title>
+<link rel="stylesheet" href="styles.css"><script src="auth-ui.js" defer></script>
 </head>
 <body>
-  <header class="site-header">
-    <div class="container header-row">
-      <a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">T</span>ticketera</a>
-      <nav class="main-nav" aria-label="Navegación principal">
-        <a href="index.html">Eventos</a><a href="organizador.html" aria-current="page">Organizador</a><a href="usuarios.html">Administración</a><a href="acceso.html">Ingresar</a>
-      </nav>
-    </div>
-  </header>
-  <div class="prototype-note">Grandes experiencias comienzan con una gran organización</div>
-
-  <main class="container">
-    <div class="dashboard-top">
-      <div>
-        <p class="eyebrow">Espacio de trabajo</p>
-        <h1>Hola, Río Sur.</h1>
-        <p class="lede">Administrá tus eventos y prepará el próximo encuentro.</p>
-      </div>
-      <a class="button" href="crear-evento.html"><span aria-hidden="true">＋</span> Crear evento</a>
-    </div>
-
-    <div class="stat-grid" aria-label="Resumen ilustrativo">
-      <article class="card stat-card"><span>Eventos publicados</span><strong>2</strong></article>
-      <article class="card stat-card"><span>Eventos en borrador</span><strong>1</strong></article>
-      <article class="card stat-card"><span>Próximo evento</span><strong style="font-size: 1.25rem">13 mar.</strong></article>
-    </div>
-
-    <div class="section-heading" style="margin-top: 34px">
-      <div><p class="eyebrow">Gestión de eventos</p><h2>Tus eventos</h2></div>
-      <a class="text-link" href="crear-evento.html">Crear uno nuevo →</a>
-    </div>
-
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Evento</th><th>Fecha</th><th>Estado</th><th>Acción</th></tr></thead>
-        <tbody>
-          <tr>
-            <td><strong>Noche de Jazz en la Terraza</strong><br><span class="muted">Música en vivo · CABA</span></td>
-            <td>13 mar. 2027</td><td><span class="pill">Publicado</span></td>
-            <td><a class="text-link" href="evento.html">Ver evento</a></td>
-          </tr>
-          <tr>
-            <td><strong>Sesión acústica: Río Sur</strong><br><span class="muted">Música en vivo · CABA</span></td>
-            <td>10 abr. 2027</td><td><span class="pill">Publicado</span></td>
-            <td><a class="text-link" href="evento.html">Ver evento</a></td>
-          </tr>
-          <tr>
-            <td><strong>Encuentro de invierno</strong><br><span class="muted">Evento nuevo · CABA</span></td>
-            <td>Sin fecha</td><td><span class="pill warning">Borrador</span></td>
-            <td><a class="text-link" href="crear-evento.html">Continuar edición</a></td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-    <p class="form-note" style="margin-top: 14px">Los totales, estados y acciones son ejemplos visuales; no se guardan cambios.</p>
-  </main>
-
-  <footer class="footer"><div class="container footer-row"><span>Ticketera · panel de organizador</span><a href="crear-evento.html">Crear evento</a></div></footer>
-</body>
-</html>
+<header class="site-header"><div class="container header-row"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">T</span>ticketera</a><nav class="main-nav" aria-label="Navegación principal"><a href="index.html">Eventos</a><a href="organizador.html" aria-current="page">Organizador</a><a href="usuarios.html">Administración</a><a href="acceso.html">Ingresar</a></nav></div></header>
+<div class="prototype-note">Grandes experiencias comienzan con una gran organización</div>
+<main class="container">
+<div class="dashboard-top"><div><p class="eyebrow">Espacio de trabajo</p><h1 id="saludo">Hola.</h1><p class="lede">Administrá tus eventos y prepará el próximo encuentro.</p></div><a class="button" href="crear-evento.html"><span aria-hidden="true">＋</span> Crear evento</a></div>
+<div class="stat-grid" aria-label="Resumen de tus eventos"><article class="card stat-card"><span>Eventos publicados</span><strong id="publicados">—</strong></article><article class="card stat-card"><span>Eventos en borrador</span><strong id="borradores">—</strong></article><article class="card stat-card"><span>Próximo evento</span><strong id="proximo" style="font-size: 1.25rem">—</strong></article></div>
+<div class="section-heading" style="margin-top: 34px"><div><p class="eyebrow">Gestión de eventos</p><h2>Tus eventos</h2></div><a class="text-link" href="crear-evento.html">Crear uno nuevo →</a></div>
+<div class="table-wrap"><table><thead><tr><th>Evento</th><th>Fecha</th><th>Estado</th><th>Acción</th></tr></thead><tbody id="eventos"></tbody></table></div>
+<p id="mensaje" class="form-note" style="margin-top: 14px" role="status" aria-live="polite">Cargando eventos…</p>
+</main>
+<footer class="footer"><div class="container footer-row"><span>Ticketera · panel de organizador</span><a href="crear-evento.html">Crear evento</a></div></footer>
+<script>
+(() => {
+const API = 'http://127.0.0.1:8000';
+const $ = id => document.getElementById(id);
+const token = localStorage.getItem('ticketera_token');
+let usuario; try { usuario = JSON.parse(localStorage.getItem('ticketera_usuario') || 'null'); } catch {}
+if (!token || !usuario || !['event_owner','administrador'].includes(usuario.rol)) { location.replace('acceso.html'); return; }
+$('saludo').textContent = `Hola, ${usuario.nombre || 'organizador'}.`;
+const fecha = valor => { const d = new Date(valor); return valor && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('es-AR',{day:'numeric',month:'short',year:'numeric'}) : 'Sin fecha'; };
+async function solicitar(ruta, method='GET') {
+ const r = await fetch(API+ruta,{method,headers:{Authorization:`Bearer ${token}`}});
+ const data = await r.json().catch(()=>null);
+ if (!r.ok) { const detalle=data?.detail; throw new Error(typeof detalle==='string'?detalle:`Error HTTP ${r.status}`); }
+ return data;
+}
+function mostrar(eventos) {
+ const publicados=eventos.filter(e=>e.estado==='publicado');
+ $('publicados').textContent=publicados.length;
+ $('borradores').textContent=eventos.filter(e=>e.estado==='borrador').length;
+ const futuro=publicados.filter(e=>new Date(e.fecha).getTime()>=Date.now()).sort((a,b)=>new Date(a.fecha)-new Date(b.fecha))[0];
+ $('proximo').textContent=futuro?fecha(futuro.fecha):'Sin eventos';
+ $('eventos').replaceChildren();
+ for(const e of eventos){
+  const tr=document.createElement('tr');
+  const info=tr.insertCell(); const nombre=document.createElement('strong'); nombre.textContent=e.nombre; const meta=document.createElement('span');meta.className='muted';meta.textContent=[e.categoria,e.ciudad].filter(Boolean).join(' · ');info.append(nombre,document.createElement('br'),meta);
+  tr.insertCell().textContent=fecha(e.fecha);
+  const estado=document.createElement('span');estado.className=e.estado==='borrador'?'pill warning':'pill';estado.textContent=e.estado==='publicado'?'Publicado':e.estado==='borrador'?'Borrador':e.estado;tr.insertCell().append(estado);
+  const accion=tr.insertCell();
+  if(e.estado==='publicado'){const a=document.createElement('a');a.className='text-link';a.href='evento.html?id='+encodeURIComponent(e.id);a.textContent='Ver evento';accion.append(a);}
+  if(e.estado==='borrador'){const b=document.createElement('button');b.type='button';b.className='button secondary';b.textContent='Publicar evento';b.addEventListener('click',async()=>{b.disabled=true;$('mensaje').textContent='Publicando…';try{await solicitar('/eventos/'+encodeURIComponent(e.id)+'/publicar','PATCH');await cargar('Evento publicado correctamente.');}catch(error){$('mensaje').textContent=error.message;b.disabled=false;}});accion.append(b);}
+  $('eventos').append(tr);
+ }
+}
+async function cargar(confirmacion=''){
+ try{const data=await solicitar('/organizador/eventos');if(!Array.isArray(data?.eventos))throw new Error('Respuesta de eventos inválida.');mostrar(data.eventos);$('mensaje').textContent=confirmacion||(data.eventos.length?'':'Todavía no tenés eventos registrados.');}
+ catch(error){$('mensaje').textContent=(confirmacion?confirmacion+' ':'')+'No se pudo cargar el panel: '+error.message;}
+}
+cargar();
+})();
+</script>
+</body></html>

@@ -64,10 +64,50 @@ El Gateway MUST mantener errores de validación procesables por el frontend y ev
 - **WHEN** el Gateway devuelve el error al frontend
 - **THEN** cada error puede mostrarse como mensaje claro y nunca como `[object Object]`
 
-### Requirement: Rol seguro en el registro público
-El Gateway MUST asignar el rol cliente en el registro público y MUST NOT aceptar un rol privilegiado enviado por el solicitante.
+### Requirement: Asignación automática de roles
+El Gateway MUST asignar el rol según el dominio exacto del correo normalizado, ignorar roles enviados por el solicitante y permitir el registro sin código de invitación ni autorización previa.
 
-#### Scenario: Se envía un rol privilegiado al registrarse
-- **GIVEN** una solicitud pública incluye un campo de rol administrador u organizador
-- **WHEN** se crea la cuenta
-- **THEN** la cuenta recibe el rol cliente o la solicitud inválida se rechaza sin otorgar privilegios
+#### Scenario: Registro de administrador
+- **GIVEN** el usuario proporciona datos válidos
+- **WHEN** el dominio es administrador.tkt.com
+- **THEN** asigna el rol administrador
+
+#### Scenario: Registro de organizador
+- **GIVEN** el usuario proporciona datos válidos
+- **WHEN** el dominio es organizador.tkt.com
+- **THEN** asigna el rol event_owner
+
+#### Scenario: Registro de cliente
+- **GIVEN** el usuario proporciona datos válidos
+- **WHEN** el dominio es diferente de los dominios institucionales
+- **THEN** asigna el rol cliente
+
+#### Scenario: Manipulación del rol
+- **WHEN** el solicitante envía un rol diferente al correspondiente a su dominio
+- **THEN** ignora el rol enviado y asigna el correspondiente al dominio
+
+### Requirement: Persistencia de usuarios
+El Gateway MUST guardar los usuarios y sus roles en PostgreSQL sin duplicar correos electrónicos.
+
+#### Scenario: Registro válido
+- **WHEN** los datos proporcionados son válidos
+- **THEN** persiste el usuario y su rol correspondiente
+
+#### Scenario: Correo duplicado
+- **WHEN** el correo electrónico ya existe
+- **THEN** devuelve 409 sin crear otra cuenta
+
+### Requirement: Inicio de sesión con rol persistido
+El Gateway MUST generar un JWT con el rol almacenado en la base de datos.
+
+#### Scenario: Inicio de sesión válido
+- **GIVEN** el usuario tiene una cuenta registrada
+- **WHEN** las credenciales son correctas
+- **THEN** devuelve el JWT y los datos correspondientes al usuario
+
+### Requirement: Perfil privado
+El Gateway MUST devolver únicamente los datos propios del usuario autenticado sin contraseña ni hash.
+
+#### Scenario: Consulta de perfil
+- **WHEN** un usuario autenticado consulta su perfil
+- **THEN** recibe su nombre, correo, identificador y rol persistidos

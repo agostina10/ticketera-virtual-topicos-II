@@ -1,93 +1,45 @@
 <!doctype html>
 <html lang="es">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Crear y publicar evento | Ticketera</title>
-  <link rel="stylesheet" href="styles.css">
-  <script src="auth-ui.js" defer></script>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Crear y publicar evento | Ticketera</title>
+<link rel="stylesheet" href="styles.css"><script src="auth-ui.js" defer></script>
 </head>
 <body>
-  <header class="site-header">
-    <div class="container header-row">
-      <a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">T</span>ticketera</a>
-      <nav class="main-nav" aria-label="Navegación principal">
-        <a href="index.html">Eventos</a><a href="organizador.html" aria-current="page">Organizador</a><a href="usuarios.html">Administración</a><a href="acceso.html">Ingresar</a>
-      </nav>
-    </div>
-  </header>
-  <div class="prototype-note">XXX</div>
-
-  <main class="container">
-    <p><a class="text-link" href="organizador.html">← Volver al panel</a></p>
-    <p class="eyebrow">Nuevo evento</p>
-    <h1>Contale al mundo tu próximo plan.</h1>
-    <p class="lede">Completá la información principal y elegí cómo será el acceso.</p>
-
-    <div class="two-column">
-      <section class="card panel">
-        <div class="form-stack">
-          <div class="field">
-            <label for="titulo">Nombre del evento</label>
-            <input id="titulo" type="text" value="Noche de Jazz en la Terraza">
-          </div>
-          <div class="field">
-            <label for="descripcion">Descripción</label>
-            <textarea id="descripcion">Río Sur Jazz Quartet presenta una noche de clásicos y composiciones propias junto al puerto.</textarea>
-          </div>
-          <div class="split equal">
-            <div class="field"><label for="fecha">Fecha</label><input id="fecha" type="date" value="2027-03-13"></div>
-            <div class="field"><label for="hora">Hora de inicio</label><input id="hora" type="time" value="20:30"></div>
-          </div>
-          <div class="field">
-            <label for="lugar">Lugar y dirección</label>
-            <input id="lugar" type="text" value="Terraza del Puerto, Av. Alicia Moreau 820, CABA">
-          </div>
-          <div class="field">
-            <label for="categoria">Categoría</label>
-            <select id="categoria"><option>Música en vivo</option><option>Teatro</option><option>Gastronomía</option></select>
-          </div>
-
-          <hr class="divider" style="width: 100%">
-          <div>
-            <p class="eyebrow">Entradas e inventario</p>
-            <h2>¿Cómo será el acceso?</h2>
-            <div class="zone-option selected">
-              <div><strong>Asientos numerados</strong><small>Definí filas y ubicaciones asignadas.</small></div>
-              <span class="pill">Platea</span>
-            </div>
-            <div class="zone-option">
-              <div><strong>Acceso general</strong><small>Indicá el cupo disponible por zona.</small></div>
-              <span class="pill neutral">Terraza</span>
-            </div>
-          </div>
-
-          <div class="hero-actions">
-            <a class="button secondary" href="organizador.html">Guardar borrador · vista</a>
-            <a class="button" href="organizador.html">Publicar evento · vista</a>
-          </div>
-          <p class="form-note">Estos enlaces solo muestran pantallas. Los datos no se guardan y el evento no se publica.</p>
-        </div>
-      </section>
-
-      <aside>
-        <section class="card panel">
-          <p class="eyebrow">Antes de publicar</p>
-          <h2>Revisá los detalles</h2>
-          <ul class="meta-list">
-            <li><strong>Nombre</strong> Claro y fácil de encontrar</li>
-            <li><strong>Fecha</strong> Revisá día y horario</li>
-            <li><strong>Inventario</strong> Cargá asientos o cupos</li>
-            <li><strong>Publicación</strong> El evento será visible en la agenda</li>
-          </ul>
-          <hr class="divider">
-          <p class="form-note">La publicación real requiere inventario disponible y permisos de organizador.</p>
-        </section>
-        <a class="button secondary" style="width: 100%; margin-top: 14px" href="evento.html">Ver ejemplo de detalle</a>
-      </aside>
-    </div>
-  </main>
-
-  <footer class="footer"><div class="container footer-row"><span>Ticketera · formulario de muestra</span><a href="organizador.html">Panel del organizador</a></div></footer>
-</body>
-</html>
+<header class="site-header"><div class="container header-row"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">T</span>ticketera</a><nav class="main-nav" aria-label="Navegación principal"><a href="index.html">Eventos</a><a href="organizador.html" aria-current="page">Organizador</a><a href="usuarios.html">Administración</a><a href="acceso.html">Ingresar</a></nav></div></header>
+<div class="prototype-note">Grandes experiencias comienzan con una gran organización</div>
+<main class="container">
+<p><a class="text-link" href="organizador.html">← Volver al panel</a></p><p class="eyebrow">Nuevo evento</p><h1>Contale al mundo tu próximo plan.</h1><p class="lede">Completá la información principal y elegí cómo será el acceso.</p>
+<div class="two-column"><section class="card panel"><form id="formulario" class="form-stack">
+<fieldset id="datos" style="border:0;padding:0;margin:0;min-width:0" class="form-stack">
+<div class="field"><label for="titulo">Nombre del evento</label><input id="titulo" required></div>
+<div class="field"><label for="descripcion">Descripción</label><textarea id="descripcion" required></textarea></div>
+<div class="split equal"><div class="field"><label for="fecha">Fecha</label><input id="fecha" type="date" required></div><div class="field"><label for="hora">Hora de inicio</label><input id="hora" type="time" required></div></div>
+<div class="field"><label for="lugar">Lugar y dirección</label><input id="lugar" required></div>
+<div class="field"><label for="ciudad">Ciudad</label><select id="ciudad" required><option value="">Seleccioná una ciudad</option><option>CABA</option><option>La Plata</option><option>Mar del Plata</option><option>Córdoba</option><option>Villa Carlos Paz</option></select></div>
+<div class="field"><label for="categoria">Categoría</label><select id="categoria" required><option value="">Seleccioná una categoría</option><option>Música en vivo</option><option>Teatro</option><option>Comedia</option><option>Jazz</option><option>Rock</option><option>Festivales</option><option>Gastronomía</option></select></div>
+<div class="field"><label for="imagen">Imagen (URL o ruta existente, opcional)</label><input id="imagen"></div>
+<hr class="divider" style="width:100%"><div><p class="eyebrow">Entradas e inventario</p><h2>¿Cómo será el acceso?</h2>
+<label class="zone-option selected" id="op-numerada"><div><strong>Asientos numerados</strong><small>Definí filas y ubicaciones asignadas.</small></div><input type="radio" name="modalidad" value="numerada" checked><span class="pill">Platea</span></label>
+<label class="zone-option" id="op-general"><div><strong>Acceso general</strong><small>Indicá el cupo disponible por zona.</small></div><input type="radio" name="modalidad" value="general"><span class="pill neutral">Terraza</span></label></div>
+<div id="numerada" class="split equal"><div class="field"><label for="filas">Cantidad de filas</label><input id="filas" type="number" min="1" max="100" value="5" required></div><div class="field"><label for="porfila">Asientos por fila</label><input id="porfila" type="number" min="1" max="100" value="10" required></div></div>
+<div id="general" hidden><div class="field"><label for="zona">Nombre de zona</label><input id="zona" value="General"></div><div class="field"><label for="cupo">Cupo disponible</label><input id="cupo" type="number" min="1" value="100"></div></div>
+<div class="field"><label for="precio">Precio por entrada ($)</label><input id="precio" type="number" min="0.01" step="0.01" required></div>
+</fieldset>
+<div class="hero-actions"><button class="button secondary" id="guardar" type="submit">Guardar borrador</button><button class="button" id="publicar" type="submit">Publicar evento</button></div><p class="form-note" id="mensaje" role="status" aria-live="polite"></p>
+</form></section><aside><section class="card panel"><p class="eyebrow">Antes de publicar</p><h2>Revisá los detalles</h2><ul class="meta-list"><li><strong>Nombre</strong> Claro y fácil de encontrar</li><li><strong>Fecha</strong> Revisá día y horario</li><li><strong>Inventario</strong> Cargá asientos o cupos</li><li><strong>Publicación</strong> El evento será visible en la agenda</li></ul><hr class="divider"><p class="form-note">La publicación requiere inventario disponible y permisos de organizador.</p></section></aside></div></main>
+<footer class="footer"><div class="container footer-row"><span>Ticketera · creación de eventos</span><a href="organizador.html">Panel del organizador</a></div></footer>
+<script>
+const API='http://127.0.0.1:8000';
+const $=id=>document.getElementById(id);
+const token=localStorage.getItem('ticketera_token');
+let usuario;try{usuario=JSON.parse(localStorage.getItem('ticketera_usuario')||'null')}catch{}
+if(!token||!['event_owner','administrador'].includes(usuario?.rol))location.replace('acceso.html');
+let borrador=null, ocupado=false, publicado=false;
+const modalidad=()=>document.querySelector('input[name="modalidad"]:checked').value;
+function actualizar(){const n=modalidad()==='numerada'; $('numerada').style.display=n?'':'none';$('general').hidden=n; $('filas').disabled=$('porfila').disabled=!n;$('zona').disabled=$('cupo').disabled=n;$('zona').required=$('cupo').required=!n;$('op-numerada').classList.toggle('selected',n);$('op-general').classList.toggle('selected',!n);}
+document.querySelectorAll('input[name="modalidad"]').forEach(e=>e.addEventListener('change',actualizar));actualizar();
+async function api(path,method,body){const r=await fetch(API+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:Array.isArray(d.detail)?d.detail.map(x=>x.msg).join('; '):'Error HTTP '+r.status);return d;}
+function payload(){const n=modalidad()==='numerada', precio=Number($('precio').value);const asientos=n?Array.from({length:Number($('filas').value)},(_,f)=>Array.from({length:Number($('porfila').value)},(_,a)=>`Fila ${f+1} - Asiento ${a+1}`)).flat():null;const capacidad=n?asientos.length:Number($('cupo').value);return {nombre:$('titulo').value.trim(),descripcion:$('descripcion').value.trim(),fecha:$('fecha').value+'T'+$('hora').value+':00',lugar:$('lugar').value.trim(),ciudad:$('ciudad').value,categoria:$('categoria').value,imagen:$('imagen').value.trim()||null,precio,capacidad,modalidad:modalidad(),asientos,zonas:n?null:[{nombre:$('zona').value.trim(),capacidad,precio_unitario:precio}]};}
+$('formulario').addEventListener('submit',async e=>{e.preventDefault();if(ocupado||publicado)return;const publicar=e.submitter?.id==='publicar';ocupado=true;$('guardar').disabled=$('publicar').disabled=true;$('mensaje').textContent='Procesando…';try{if(!borrador){const d=await api('/eventos','POST',payload());if(!Number.isInteger(d.id)||d.id<=0)throw new Error('El servidor no devolvió un identificador válido. Revisá el panel antes de reintentar.');borrador=d.id;$('datos').disabled=true;}if(publicar){await api('/eventos/'+borrador+'/publicar','PATCH');publicado=true;$('mensaje').textContent='Evento publicado correctamente. Volvé al panel para consultarlo.';}else{$('mensaje').textContent='Borrador guardado correctamente. Podés publicarlo ahora o volver al panel.';}}catch(err){$('mensaje').textContent=(borrador?'Borrador guardado. ':'')+(err.message||'No se pudo conectar al servidor.');}finally{ocupado=false;$('guardar').disabled=!!borrador;$('publicar').disabled=publicado;}});
+</script></body></html>
