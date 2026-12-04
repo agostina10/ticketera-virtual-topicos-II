@@ -111,3 +111,21 @@ El Gateway MUST devolver únicamente los datos propios del usuario autenticado s
 #### Scenario: Consulta de perfil
 - **WHEN** un usuario autenticado consulta su perfil
 - **THEN** recibe su nombre, correo, identificador y rol persistidos
+
+### Requirement: Coordinación de gestión e imágenes
+El Gateway MUST autorizar y coordinar consultas privadas, edición, eliminación y carga de afiches con los servicios responsables, sin afirmar éxito parcial.
+
+#### Scenario: Gestión de borrador
+- **GIVEN** el solicitante es propietario o administrador
+- **WHEN** consulta o modifica un borrador
+- **THEN** devuelve datos persistidos y confirma cambios solo tras validaciones de los servicios
+
+#### Scenario: Fallo parcial
+- **GIVEN** un servicio requerido falla durante edición o eliminación
+- **WHEN** se procesa la operación
+- **THEN** informa el fallo y mantiene el evento no vendible si existe inconsistencia, con recuperación verificable
+
+#### Scenario: Carga de afiche
+- **GIVEN** el solicitante tiene rol de gestión
+- **WHEN** envía un archivo autorizado
+- **THEN** delega a Catálogo y devuelve su referencia segura

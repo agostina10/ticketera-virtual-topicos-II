@@ -82,3 +82,16 @@ Cada evento del seed MUST tener un precio base en pesos argentinos entre ARS 150
 - **GIVEN** el seed se ejecuta durante las pruebas de esta change
 - **WHEN** se comprueba su configuración de base de datos
 - **THEN** apunta a la base aislada correspondiente y no modifica bases actuales sin autorización expresa
+
+### Requirement: Limpieza autorizada de registros de prueba
+El sistema MUST preservar los 35 eventos de demostración previstos y las compras existentes durante la limpieza de registros de prueba.
+
+#### Scenario: Limpieza controlada
+- **GIVEN** se identifican IDs de prueba ajenos al seed y se cuenta con respaldos y autorización expresa
+- **WHEN** se verifica ausencia de compras y se coordina la eliminación
+- **THEN** se eliminan solo los IDs autorizados y su inventario sin referencias huérfanas
+
+#### Scenario: Registro protegido
+- **GIVEN** un evento tiene compras o pertenece al seed previsto
+- **WHEN** se intenta incluirlo en la limpieza
+- **THEN** se conserva sin cambios

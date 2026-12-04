@@ -57,3 +57,16 @@ El frontend MUST mostrar los afiches originales completos y mantener sus proporc
 - **GIVEN** el evento publicado tiene una imagen asociada
 - **WHEN** se presenta en el catálogo o detalle
 - **THEN** la imagen se muestra completa, sin recorte ni deformación y con texto alternativo del evento
+
+### Requirement: Presentación de afiches y precios reales
+El catálogo MUST mostrar afiches persistidos o imagen predeterminada y precios coherentes con el inventario disponible.
+
+#### Scenario: Afiche nuevo
+- **GIVEN** un evento publicado tiene un afiche cargado
+- **WHEN** se consulta catálogo o detalle
+- **THEN** se muestra completo sin deformación
+
+#### Scenario: Precio variable
+- **GIVEN** el inventario disponible tiene distintos precios
+- **WHEN** se muestra el evento
+- **THEN** se presenta el mínimo disponible real y no un precio fijo de demostración

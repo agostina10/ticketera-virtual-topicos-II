@@ -144,3 +144,44 @@ Ventas MUST conservar el precio unitario cobrado y la relación de cada entrada 
 - **GIVEN** un asiento existente no coincide con la distribución conocida A1-A24
 - **WHEN** se aplica la migración de precios
 - **THEN** Ventas conserva su identificador, nombre, estado y compras, deja nulos los nuevos metadatos no verificables y no permite venderlo hasta que tenga un precio asignado
+
+### Requirement: Inventario numerado configurable
+Ventas MUST admitir asientos estructurados con nombre, fila, posición, categoría y precio positivo, preservar compatibilidad histórica y garantizar unicidad por evento y ubicación.
+
+#### Scenario: Distribución nueva
+- **GIVEN** se configura una distribución de 1 a 100 filas y 1 a 100 asientos por fila
+- **WHEN** se registra inventario estructurado válido
+- **THEN** persiste todas las ubicaciones y precios explícitos
+
+#### Scenario: Precio único
+- **GIVEN** se configura un precio único positivo
+- **WHEN** se registra inventario
+- **THEN** cada asiento recibe ese precio
+
+#### Scenario: Precios diferenciados
+- **GIVEN** se configuran precios positivos por ubicación
+- **WHEN** se registra inventario
+- **THEN** persiste la categoría y precio de cada asiento
+
+#### Scenario: Ubicación duplicada
+- **GIVEN** se repite una fila y posición dentro del evento
+- **WHEN** se registra inventario
+- **THEN** rechaza sin cambios parciales
+
+#### Scenario: Migración compatible
+- **GIVEN** existen asientos y compras previas
+- **WHEN** se aplica una nueva migración de restricciones
+- **THEN** preserva IDs, nombres, estados, importes y metadatos históricos sin inferir datos faltantes
+
+### Requirement: Gestión segura de inventario de borradores
+Ventas MUST permitir modificar o retirar inventario solo tras validar autorización, estado de borrador y ausencia de compras, con protección frente a operaciones concurrentes.
+
+#### Scenario: Inventario editable
+- **GIVEN** el borrador autorizado no tiene compras
+- **WHEN** se solicita reemplazar inventario
+- **THEN** valida y persiste el cambio de forma atómica
+
+#### Scenario: Inventario con compras
+- **GIVEN** existen compras asociadas
+- **WHEN** se solicita eliminar o reemplazar inventario
+- **THEN** rechaza sin alterar compras ni disponibilidad

@@ -107,3 +107,26 @@ El catálogo MUST agrupar categorías equivalentes al filtrar y conservar en cad
 - **GIVEN** existen eventos publicados con distintas ciudades, fechas y categorías
 - **WHEN** se aplican simultáneamente ciudad, categoría y fecha
 - **THEN** solo se devuelven eventos que cumplen todos los filtros
+
+### Requirement: Gestión privada y afiches
+Catálogo MUST permitir consultas privadas y edición autorizada, mantener borradores fuera del catálogo público y almacenar afiches validados en una ubicación persistente.
+
+#### Scenario: Consulta privada
+- **GIVEN** el evento es borrador
+- **WHEN** el propietario o administrador lo consulta
+- **THEN** devuelve metadatos reales sin hacerlo público
+
+#### Scenario: Archivo válido
+- **GIVEN** un gestor autorizado selecciona JPG, PNG o WEBP de hasta 5 MB
+- **WHEN** carga el archivo
+- **THEN** valida contenido y tamaño, genera nombre seguro y persiste una referencia al archivo
+
+#### Scenario: Archivo inválido
+- **GIVEN** el archivo supera el límite o no es una imagen admitida
+- **WHEN** se intenta cargar
+- **THEN** rechaza sin persistirlo
+
+#### Scenario: Sin afiche
+- **GIVEN** el evento no tiene imagen
+- **WHEN** se visualiza
+- **THEN** se utiliza una imagen predeterminada sin deformar los afiches existentes

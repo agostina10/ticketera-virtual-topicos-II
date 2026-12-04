@@ -31,7 +31,7 @@ El sistema MUST distinguir clientes, organizadores (`event_owner`) y administrad
 #### Scenario: Registro público
 - **GIVEN** una persona completa el registro público
 - **WHEN** se guarda la cuenta
-- **THEN** se asigna el rol cliente independientemente de datos enviados por el frontend
+- **THEN** se asigna administrador para administrador.tkt.com, event_owner para organizador.tkt.com y cliente para cualquier otro dominio exacto, ignorando el rol enviado
 
 #### Scenario: Navegación del cliente
 - **GIVEN** inició sesión un cliente
@@ -61,12 +61,12 @@ El sistema MUST distinguir clientes, organizadores (`event_owner`) y administrad
 ## ADDED Requirements
 
 ### Requirement: Registro con datos normalizados y validados
-El sistema MUST validar y normalizar nombre, correo y contraseña en el backend, exigir confirmación coincidente y crear cuentas públicas únicamente como clientes.
+El sistema MUST validar y normalizar nombre, correo y contraseña en el backend, exigir confirmación coincidente y asignar roles por dominio exacto del correo normalizado según la política del prototipo académico.
 
 #### Scenario: Registro válido
 - **GIVEN** nombre, correo y contraseña son válidos
 - **WHEN** se envía el registro
-- **THEN** el sistema normaliza el correo, aplica bcrypt y crea una cuenta cliente
+- **THEN** el sistema normaliza el correo, aplica bcrypt y crea una cuenta con el rol correspondiente al dominio
 
 #### Scenario: Confirmación de registro exitoso
 - **GIVEN** la cuenta fue persistida correctamente
@@ -95,3 +95,16 @@ El sistema MUST impedir dos cuentas con el mismo correo normalizado.
 - **GIVEN** el backend devuelve uno o varios errores estructurados
 - **WHEN** el frontend los presenta
 - **THEN** muestra mensajes claros y no convierte objetos en `[object Object]`
+
+### Requirement: Perfil y política de registro
+El sistema MUST mostrar el perfil propio y documentar que el dominio sin verificación de titularidad no constituye autorización segura para producción.
+
+#### Scenario: Perfil autenticado
+- **GIVEN** existe una sesión válida
+- **WHEN** se consulta el perfil
+- **THEN** se muestran ID, nombre, correo y rol persistidos sin hash ni contraseña
+
+#### Scenario: Dominio similar
+- **GIVEN** se proporciona un correo con un dominio parecido pero no idéntico
+- **WHEN** se registra la cuenta
+- **THEN** se asigna cliente

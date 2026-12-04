@@ -47,3 +47,33 @@ El sistema MUST permitir que el propietario o un administrador autorizado publiq
 - **GIVEN** el solicitante tiene rol administrador
 - **WHEN** gestiona o publica un evento de la plataforma
 - **THEN** el sistema permite la operación si se cumplen las validaciones de inventario
+
+## ADDED Requirements
+
+### Requirement: Acciones de gestión de eventos
+El sistema MUST ofrecer Ver evento, Continuar edición, Publicar y Eliminar borrador con autorización por propiedad o rol administrativo.
+
+#### Scenario: Administrador crea
+- **GIVEN** el usuario es administrador
+- **WHEN** crea un evento válido
+- **THEN** se registra un borrador
+
+#### Scenario: Continuar edición
+- **GIVEN** existe un borrador autorizado
+- **WHEN** se abre la edición
+- **THEN** se recuperan metadatos e inventario persistidos y se guardan cambios válidos
+
+#### Scenario: Editar publicado
+- **GIVEN** existe un evento publicado
+- **WHEN** se solicita una edición permitida
+- **THEN** se actualizan solo datos que no comprometan entradas vendidas ni su precio histórico
+
+#### Scenario: Eliminar borrador
+- **GIVEN** el gestor confirma eliminar un borrador sin compras
+- **WHEN** se coordina la eliminación
+- **THEN** se retiran evento e inventario sin dejar referencias inconsistentes
+
+#### Scenario: Acceso ajeno
+- **GIVEN** el organizador no es propietario
+- **WHEN** intenta consultar un borrador, editarlo o eliminarlo
+- **THEN** se rechaza sin cambios

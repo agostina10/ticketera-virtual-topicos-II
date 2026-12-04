@@ -117,4 +117,19 @@ El sistema MUST evitar compras duplicadas al repetir una operación que contiene
 #### Scenario: Evento con butacas numeradas
 - **GIVEN** el evento tiene butacas con precio diferenciado por fila
 - **WHEN** se muestra el precio inicial del evento
-- **THEN** se informa `Desde $150` y el resumen usa los importes reales de las butacas elegidas
+- **THEN** se informa el mínimo real de los precios disponibles y el resumen usa los importes reales de las butacas elegidas; la distribución de demostración conserva sus precios
+
+## ADDED Requirements
+
+### Requirement: Mapa configurable de butacas
+El frontend MUST representar filas y posiciones reales, categorías y precios persistidos, sin limitar el mapa a tres filas.
+
+#### Scenario: Distribución variable
+- **GIVEN** el evento tiene 20 filas de 10 asientos
+- **WHEN** se consulta la selección
+- **THEN** se muestran las 200 ubicaciones con sus precios y estados
+
+#### Scenario: Precios por ubicación
+- **GIVEN** existen categorías preferencial, intermedia y económica
+- **WHEN** se seleccionan butacas
+- **THEN** los colores y la leyenda identifican categorías y precios, los ocupados no son seleccionables y el total suma precios reales

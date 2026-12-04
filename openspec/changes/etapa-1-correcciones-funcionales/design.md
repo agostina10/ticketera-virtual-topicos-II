@@ -1,51 +1,53 @@
-# Design
-
-## Context
-
-La aplicación tiene Gateway, Catálogo y Ventas con PostgreSQL, JWT, transacciones e idempotencia. El registro y el catálogo ya consumen APIs desde los mockups; la pantalla de compra solo admite una selección y Ventas no almacena precios de asientos o zonas. El inventario numerado previo utiliza nombres A1-A24 y puede tener compras asociadas. Se conservan los 15 eventos de demostración existentes y las etiquetas originales de sus afiches.
-
-## Goals / Non-Goals
-
-**Goals:**
-- Aplicar permisos por rol en backend y presentar navegación acorde a la sesión.
-- Conservar los eventos anteriores e incorporar los 20 eventos cotejados con sus afiches.
-- Mantener en PostgreSQL los precios, la disponibilidad y los importes cobrados.
-- Confirmar compras múltiples de forma transaccional e idempotente.
-- Ejecutar pruebas solo contra las tres bases aisladas y facilitar una demostración mediante un script PowerShell.
-
-**Non-Goals:**
-- Cambiar la estética existente, incorporar pagos externos o crear servicios nuevos.
-- Eliminar o renombrar asientos con referencias a compras.
-- Ejecutar nuevas migraciones o seeds sobre las bases actuales sin autorización expresa.
+Design
+Context
+La aplicación utiliza Gateway, Catálogo y Ventas con PostgreSQL, JWT, transacciones e idempotencia. Se conservan los 35 eventos de demostración previstos y las etiquetas originales de sus afiches. El registro por dominio, los perfiles, la creación de borradores y la compra general ya tienen implementación, pero requieren regresión. La migración de Ventas 0002 fue aplicada a la base actual con autorización y respaldo. El inventario numerado todavía asigna metadatos y precios únicamente a grupos A1-A24; el formulario permite otras dimensiones, que quedan sin precio y no pueden publicarse. Las acciones de consulta y edición de borradores y la carga local de afiches requieren completarse.
+Goals / Non-Goals
+Goals:
+- Aplicar permisos por rol y propiedad, con perfiles reales y navegación acorde a la sesión.
+- Preservar los eventos de demostración válidos, afiches, usuarios y compras existentes.
+- Permitir filas y posiciones configurables, precio único o diferenciado por ubicación, y compra múltiple atómica e idempotente.
+- Completar consulta, edición, publicación y eliminación segura de borradores y edición limitada de publicados.
+- Permitir carga de afiches desde la computadora, vista previa e imagen predeterminada.
+- Limpiar exclusivamente datos de prueba identificados y autorizados.
+- Ejecutar pruebas en bases aisladas y mantener el script PowerShell de demostración.
+Non-Goals:
+- Cambiar la estética, incorporar pagos externos o crear nuevos microservicios.
+- Eliminar o renombrar asientos con referencias a compras ni recalcular importes históricos.
+- Modificar migraciones ya aplicadas o ejecutar nuevas migraciones, seeds o limpiezas en bases actuales sin autorización expresa.
 - Iniciar Etapa II, Etapa III o instalar Docker, Redis u Ollama.
-
-## Decisions
-
-- **Autorización:** Gateway valida JWT y permisos en cada operación protegida. Los organizadores solo gestionan sus propios eventos; administradores gestionan usuarios y eventos globalmente. La UI oculta navegación no autorizada, pero no sustituye la validación del backend. El registro público siempre asigna `cliente`.
-- **Errores de registro:** conservar códigos y respuestas de API; convertir errores de validación estructurados en mensajes de campo legibles en el frontend, sin concatenar objetos crudos.
-- **Categorías:** mantener en cada evento la etiqueta exacta de su afiche (`Música` o `Música en vivo`) y mapear ambas a un solo filtro `Música en vivo`. Así se conserva la fuente sin duplicar la categoría de búsqueda.
-- **Precios e inventario:** Ventas es autoridad para disponibilidad y precio. Cada asiento tendrá fila, posición, categoría y precio persistidos; cada zona general tendrá precio unitario. El navegador presenta esos valores, pero el backend los vuelve a validar y guarda el precio cobrado.
-- **Asientos existentes:** usar una migración aditiva con columnas de presentación, preservando IDs, nombres y estados. Solo los grupos completos A1-A24 reciben posiciones A1-A8, B1-B8 y C1-C8, categorías y precios mediante campos nuevos. Para cualquier otro asiento, conservar sus datos y dejar fila, posición, categoría y precio nulos; no inferir metadatos ni permitir comprarlo hasta que tenga un precio asignado. La migración verifica las referencias de compra antes de actualizar datos existentes y no elimina ni renombra asientos.
-- **Operaciones de compra:** crear una entidad de operación única por `(cliente_id, operation_id)` y conservar cada entrada como detalle relacionado. Guardar una huella canónica de la solicitud para detectar reintentos idénticos o conflictivos. Mantener el `operation_id` existente para compatibilidad; asociar compras históricas a operaciones durante el backfill y permitir precio histórico nulo cuando nunca fue almacenado.
-- **Atomicidad e idempotencia:** en una sola transacción PostgreSQL validar todos los asientos o la cantidad de zona, bloquear inventario, registrar todos los detalles y consumir disponibilidad. Cualquier conflicto revierte el conjunto entero. Un reintento idéntico devuelve la operación completa sin nueva venta.
-- **Compatibilidad de solicitudes:** conservar la compra de una butaca o unidad general existente; agregar selección de múltiples IDs de asiento o cantidad para zona. Ignorar cualquier precio enviado por el navegador.
-- **Seed:** identificar eventos de demostración por una clave estable de evento y fecha. Insertar solo faltantes, preservar los 15 registros anteriores, compras y modalidades; no borrar ni modificar inventario conflictivo. Registrar disponibilidad e imágenes antes de publicar.
-- **Inicio de demostración:** un script PowerShell carga `.env.test` sin imprimir valores, comprueba los puertos 8000, 8002, 8003 y 5500, inicia los cuatro procesos, espera health checks HTTP y detiene únicamente los procesos que él mismo inició y registró.
-- **Pruebas heredadas:** usar las tres bases aisladas para las pruebas de microservicios. Mantener las pruebas del monolito excluidas hasta disponer de una base aislada con su esquema; documentar sus comandos con una guarda explícita que rechace URLs a bases actuales.
-
-## Risks / Trade-offs
-
-- [Compras históricas sin precio almacenado] → Mantener el importe como desconocido; no reconstruirlo con precios actuales.
-- [Inventario anterior distinto de A1-A24] → Conservar IDs, nombres, estados y compras; dejar los nuevos metadatos nulos y bloquear su venta hasta asignar un precio explícito.
-- [Fallo de una entrada en compra múltiple] → Ejecutar validación, registro y decremento dentro de una transacción y probar rollback en PostgreSQL.
-- [Proceso o puerto ocupado durante la demostración] → Fallar antes de iniciar procesos y no detener procesos que no pertenezcan al script.
-- [Pruebas heredadas usan una URL de producción/desarrollo] → Rechazar conexiones que no identifiquen la base aislada y dejar instrucciones separadas para el esquema del monolito.
-- [Imágenes con proporción diferente] → Renderizar con ajuste `contain`, nunca recortar ni estirar.
-
-## Migration Plan
-
-1. Inspeccionar versiones, restricciones, compras y referencias de asientos en las tres bases aisladas; probar la migración aditiva desde un snapshot con inventario histórico, incluidos asientos cuyo formato no permita un mapeo seguro.
-2. Aplicar las migraciones y seed únicamente a las bases `.env.test`; ejecutar concurrencia, idempotencia, regresión y pruebas de rollback.
-3. Validar que el seed contiene los 35 eventos, cotejar cada uno de los 20 afiches y repetirlo para probar que no crea duplicados.
-4. No conectar comandos de migración o seed a bases actuales. Si en el futuro se solicita su actualización, generar respaldo legible de cada base afectada, verificar restauración y esperar autorización explícita antes de ejecutar.
-5. Mantener la change sin archivar hasta completar la verificación funcional manual desde el navegador.
+Decisions
+- Autorización: Gateway valida JWT y permisos; los servicios responsables verifican propiedad y autorización. Organizadores gestionan sus propios eventos; administradores gestionan usuarios y eventos globalmente y pueden crear y publicar. Clientes compran y consultan sus propias compras. La UI no sustituye controles backend.
+- Registro y perfiles: normalizar el correo y asignar administrador al dominio exacto administrador.tkt.com, event_owner a organizador.tkt.com y cliente a los restantes. Persistir el rol y emitir JWT según el rol almacenado. El perfil devuelve únicamente datos de la cuenta autenticada. Esta asignación por dominio sin verificación de titularidad es una decisión del prototipo académico, insegura para producción; allí se requerirá verificación y aprovisionamiento autorizado de roles privilegiados.
+- Errores de registro: conservar códigos de API y presentar mensajes de campo legibles sin concatenar objetos crudos.
+- Categorías: conservar las etiquetas originales Música y Música en vivo y unificarlas en el filtro Música en vivo.
+- Inventario configurable: incorporar un contrato de asientos detallados con nombre, fila, posición, categoría y precio unitario positivo. Mantener compatibilidad con las solicitudes anteriores de nombres de asiento y zonas. Gateway valida dimensiones, duplicados y coherencia de capacidad, transmite el inventario a Ventas y excluye esos detalles del payload de Catálogo. Ventas valida nuevamente y persiste el inventario. Admitir hasta 100 filas y 100 posiciones por fila, sujeto a pruebas de tamaño y rendimiento; utilizar etiquetas de fila inequívocas y orden natural.
+- Precios: permitir precio único o tres categorías por ubicación: preferencial, intermedia y económica, con importes configurables (500/390/150 ARS como valores iniciales). Distribuir filas consecutivas en tres grupos equilibrados desde el escenario; si hay menos de tres filas, omitir grupos vacíos. En modo diferenciado validar precios decrecientes según distancia. Acceso general conserva un precio por zona. Ventas es autoridad de precios y disponibilidad; nunca confiar en el precio remitido por el comprador.
+- Interfaz de asientos: generar mapa y vista previa desde la configuración y representar el inventario persistido en entradas.html, sin asumir tres filas de ocho. Mostrar categorías con colores diferenciados, leyenda de precios y estados, bloqueo de ocupados y total de selección. Conservar estilos y tipografía actuales.
+- Asientos existentes: conservar el backfill de 0002 para grupos completos A1-A24 y preservar IDs, nombres, estados y compras. Otros grupos históricos conservan metadatos nulos y no se habilitan para venta hasta una asignación explícita y validada. Crear una nueva revisión 0003 para flexibilizar restricciones de fila y posición, manteniendo unicidad por evento/nombre y evento/fila/posición, precios positivos y estados válidos. No modificar 0002.
+- Operaciones de compra: mantener entidad única por (cliente_id, operation_id), huella canónica, detalles asociados y compatibilidad con operation_id histórico. Conservar importes históricos desconocidos como nulos.
+- Atomicidad e idempotencia: validar y bloquear inventario, registrar detalles y consumir disponibilidad en una transacción PostgreSQL. Cualquier conflicto revierte la operación completa. Reintentos idénticos devuelven la compra existente; payload conflictivo se rechaza. Conservar compras individuales y agrupadas, y cantidades generales.
+- Gestión de eventos: proporcionar consulta autorizada de borradores y eventos propios, y consulta global administrativa. Ver evento muestra datos persistidos; Continuar edición recupera datos e inventario. Permitir edición de borradores sin compras y validar propiedad y estado. Para publicados limitar edición a metadatos que no alteren entradas vendidas, precios cobrados ni inventario comprometido. La publicación exige inventario válido.
+- Coordinación distribuida: Catálogo es autoridad de eventos y Ventas de inventario/compras. Gateway coordina operaciones de creación, edición y eliminación mediante APIs protegidas; conservar compensación de borradores ante fallos de creación. Para cambios de inventario y eliminación, impedir publicación o venta concurrente, verificar ausencia de compras y diseñar reintentos idempotentes y recuperación de fallos parciales antes de habilitar la operación. No asumir una transacción ACID entre bases independientes.
+- Eliminación: permitir eliminar borradores autorizados previa confirmación, sin compras asociadas. Rechazar eliminaciones que afecten compras o inventario comprometido. La limpieza administrativa de eventos de prueba publicados requiere identificación explícita, bloqueo de venta, respaldo y verificación de referencias; no eliminar por nombre solamente.
+- Imágenes: sustituir la entrada manual de URL por un selector local con vista previa. Catálogo gestiona un endpoint protegido de carga, con autorización por rol/propiedad al asociar el afiche. Validar contenido real, formato JPG/PNG/WEBP y tamaño máximo (propuesta inicial: 5 MiB); generar nombres seguros únicos, impedir traversal y servir archivos como contenido estático no ejecutable. Guardar archivos en almacenamiento persistente configurable de Catálogo y la referencia en PostgreSQL; no almacenar rutas locales del navegador ni binarios en la tabla. Conservar rutas de afiches existentes, usar imagen predeterminada ante ausencia o fallo y renderizar con contain. Excluir archivos cargados y respaldos de Git; prever limpieza de cargas huérfanas sin borrar archivos referenciados.
+- Seed: identificar los 35 eventos de demostración por clave estable de evento y fecha. Insertar solo faltantes, conservar compras y modalidades; no modificar inventario conflictivo. Registrar disponibilidad e imágenes antes de publicar. No confundir eventos de demostración válidos con registros residuales de pruebas.
+- Inicio de demostración: conservar script PowerShell que carga .env.test sin imprimir secretos, verifica puertos 8000/8002/8003/5500 y health checks, y detiene solo procesos propios.
+- Pruebas heredadas: usar las tres bases PostgreSQL aisladas para microservicios; excluir pruebas del monolito hasta disponer de una base aislada con su esquema y guarda explícita contra bases actuales.
+Risks / Trade-offs
+- [Registro privilegiado por dominio no verificado] → Limitar al prototipo; no considerar seguro para producción.
+- [Compras históricas sin precio] → Mantener importe desconocido.
+- [Inventario histórico no estándar] → Preservar datos y bloquear venta hasta configuración explícita.
+- [Distribuciones grandes] → Validar límites y rendimiento de payload, persistencia y mapa; no declarar capacidad máxima verificada hasta probarla.
+- [Conflicto en compra múltiple] → Transacción y pruebas de rollback y concurrencia PostgreSQL.
+- [Fallo parcial entre Catálogo y Ventas] → Operaciones reintentables, compensación o estado no publicable y verificación de consistencia antes de confirmar éxito.
+- [Eliminación de eventos con compras] → Rechazar y preservar referencias; respaldar antes de limpieza autorizada.
+- [Archivos maliciosos o pérdida de imágenes] → Validación de contenido, tamaño, nombres seguros, almacenamiento persistente y respaldo.
+- [Puertos ocupados] → Fallar antes de iniciar procesos; no detener procesos ajenos.
+- [Pruebas conectadas a bases actuales] → Guardas explícitas y ejecución aislada.
+- [Proporciones de imágenes distintas] → Ajuste contain sin recortar ni estirar.
+Migration Plan
+1. Inspeccionar revisiones y restricciones de las bases aisladas y confirmar el estado de 0002; preparar 0003 sin alterar revisiones anteriores. Mantener restricciones de integridad y definir downgrade seguro que rechace datos incompatibles con las restricciones antiguas.
+2. Probar 0003 en Ventas aislada con inventario histórico y nuevas dimensiones; verificar IDs, compras, precios, rollback y ausencia de pérdida de datos. Ejecutar pruebas de integración, concurrencia, idempotencia y regresión.
+3. Verificar los 35 eventos de demostración y sus afiches; repetir el seed en bases aisladas y comprobar ausencia de duplicados. Identificar por ID los registros de prueba a limpiar y comprobar compras e inventarios asociados.
+4. Antes de migrar o limpiar bases actuales, generar respaldos de todas las bases afectadas, verificar su legibilidad y restauración aislada cuando sea posible, y obtener autorización expresa. El respaldo anterior de Ventas no sustituye un respaldo actualizado. Mantener respaldos fuera del repositorio.
+5. Verificar manualmente los tres roles, creación y edición, publicación, imágenes, compra numerada y general, historial y eliminación autorizada. Actualizar documentación, bitácora y especificaciones; validar OpenSpec y Git. Archivar el change solo después de verificar las tareas requeridas.
