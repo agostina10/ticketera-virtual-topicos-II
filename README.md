@@ -31,15 +31,19 @@ Para el desarrollo del sistema se decidió trabajar con una arquitectura de micr
 
 El sistema cuenta con tres tipos de usuarios:
 
-### Administrador
+Organizador (Event Owner)
 
-Es el responsable de la gestión general de la plataforma. Puede consultar los usuarios registrados, administrar sus roles y gestionar los eventos del sistema.
+Es el responsable de crear, diseñar y publicar sus propios eventos. Puede definir el nombre, la descripción, la fecha, la ubicación, la categoría y la capacidad del evento, cargar su afiche desde la computadora y configurar la distribución de los asientos y los precios de las entradas.
 
-### Organizador (Event Owner)
+También puede consultar sus propios eventos y editar aquellos que todavía se encuentran en estado borrador.
 
-Es el responsable de crear, diseñar y publicar sus propios eventos. Puede definir la información del evento, cargar una imagen, establecer la capacidad y configurar los precios de las entradas.
+Administrador
 
-También puede consultar sus eventos y editar aquellos que todavía se encuentran en estado borrador.
+Es el responsable de la gestión general de la plataforma. Puede consultar y administrar los usuarios y eventos del sistema.
+
+Al igual que el organizador, puede crear eventos, cargar sus afiches, configurar los asientos, establecer los precios y publicar eventos.
+
+A diferencia del organizador, tiene acceso a la gestión global de los eventos, independientemente de quién los haya creado.
 
 ### Cliente
 
