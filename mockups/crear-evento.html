@@ -4,7 +4,9 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Crear y publicar evento | Ticketera</title>
 <link rel="stylesheet" href="styles.css"><script src="auth-ui.js" defer></script>
-</head>
+<style>
+[hidden]{display:none!important}.seat-preview{overflow:auto;max-height:340px;padding:10px;border:1px solid #d5d5d5;border-radius:8px}.preview-row{display:flex;gap:4px;align-items:center;margin:4px 0;width:max-content}.preview-row-label{width:42px;flex:none;font-size:.75rem}.preview-seat{display:inline-flex;align-items:center;justify-content:center;width:25px;height:25px;border-radius:5px;font-size:10px;color:#17212b}.seat-preferencial{background:#a7d7b0}.seat-intermedia{background:#f1d38a}.seat-economica{background:#a9c9eb}.seat-unica{background:#d5dbe2}.preview-legend{display:flex;flex-wrap:wrap;gap:10px;font-size:.8rem}.preview-legend span{display:inline-block;padding:4px 8px;border-radius:4px;color:#17212b}.preview-stage{text-align:center;padding:6px;border-bottom:2px solid #aaa;margin-bottom:8px}
+</style></head>
 <body>
 <header class="site-header"><div class="container header-row"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">T</span>ticketera</a><nav class="main-nav" aria-label="Navegación principal"><a href="index.html">Eventos</a><a href="organizador.html" aria-current="page">Organizador</a><a href="usuarios.html">Administración</a><a href="acceso.html">Ingresar</a></nav></div></header>
 <div class="prototype-note">Grandes experiencias comienzan con una gran organización</div>
@@ -18,16 +20,25 @@
 <div class="field"><label for="lugar">Lugar y dirección</label><input id="lugar" required></div>
 <div class="field"><label for="ciudad">Ciudad</label><select id="ciudad" required><option value="">Seleccioná una ciudad</option><option>CABA</option><option>La Plata</option><option>Mar del Plata</option><option>Córdoba</option><option>Villa Carlos Paz</option></select></div>
 <div class="field"><label for="categoria">Categoría</label><select id="categoria" required><option value="">Seleccioná una categoría</option><option>Música en vivo</option><option>Teatro</option><option>Comedia</option><option>Jazz</option><option>Rock</option><option>Festivales</option><option>Gastronomía</option></select></div>
-<div class="field"><label for="imagen">Imagen (URL o ruta existente, opcional)</label><input id="imagen"></div>
+<div class="field"><label for="imagen">Imagen del evento (opcional)</label><input id="imagen" type="file" accept="image/jpeg,image/png,image/webp"><small class="form-note">JPG, PNG o WEBP · Máximo 5 MB</small></div>
 <hr class="divider" style="width:100%"><div><p class="eyebrow">Entradas e inventario</p><h2>¿Cómo será el acceso?</h2>
 <label class="zone-option selected" id="op-numerada"><div><strong>Asientos numerados</strong><small>Definí filas y ubicaciones asignadas.</small></div><input type="radio" name="modalidad" value="numerada" checked><span class="pill">Platea</span></label>
 <label class="zone-option" id="op-general"><div><strong>Acceso general</strong><small>Indicá el cupo disponible por zona.</small></div><input type="radio" name="modalidad" value="general"><span class="pill neutral">Terraza</span></label></div>
 <div id="numerada" class="split equal"><div class="field"><label for="filas">Cantidad de filas</label><input id="filas" type="number" min="1" max="100" value="5" required></div><div class="field"><label for="porfila">Asientos por fila</label><input id="porfila" type="number" min="1" max="100" value="10" required></div></div>
 <div id="general" hidden><div class="field"><label for="zona">Nombre de zona</label><input id="zona" value="General"></div><div class="field"><label for="cupo">Cupo disponible</label><input id="cupo" type="number" min="1" value="100"></div></div>
-<div class="field"><label for="precio">Precio por entrada ($)</label><input id="precio" type="number" min="0.01" step="0.01" required></div>
+<div id="tipo-precio" class="field"><label for="tarifa">Modalidad de precios</label><select id="tarifa"><option value="unica">Precio único</option><option value="diferenciada">Precios por categoría</option></select></div>
+<div id="precio-unico" class="field"><label for="precio">Precio por entrada ($)</label><input id="precio" type="number" min="0.01" max="99999999.99" step="0.01" required></div>
+<div id="precios-categorias" class="form-stack" hidden>
+<p class="form-note">Distribuí las filas desde el escenario hacia el fondo. Las filas restantes serán económicas.</p>
+<div class="split equal"><div class="field"><label for="filas-pref">Filas preferenciales</label><input id="filas-pref" type="number" min="0" max="100" value="1"></div><div class="field"><label for="precio-pref">Precio preferencial ($)</label><input id="precio-pref" type="number" min="0.01" max="99999999.99" step="0.01" value="500"></div></div>
+<div class="split equal"><div class="field"><label for="filas-inter">Filas intermedias</label><input id="filas-inter" type="number" min="0" max="100" value="2"></div><div class="field"><label for="precio-inter">Precio intermedio ($)</label><input id="precio-inter" type="number" min="0.01" max="99999999.99" step="0.01" value="390"></div></div>
+<div class="field"><label for="precio-eco">Precio económico ($)</label><input id="precio-eco" type="number" min="0.01" max="99999999.99" step="0.01" value="150"></div>
+<p id="filas-restantes" class="form-note"></p></div>
+<p id="capacidad-total" class="form-note" aria-live="polite"></p>
+<div id="vista-previa"><h3>Vista previa de ubicaciones</h3><div id="leyenda" class="preview-legend"></div><div class="seat-preview"><div class="preview-stage">Escenario</div><div id="mapa-asientos"></div></div></div>
 </fieldset>
 <div class="hero-actions"><button class="button secondary" id="guardar" type="submit">Guardar borrador</button><button class="button" id="publicar" type="submit">Publicar evento</button></div><p class="form-note" id="mensaje" role="status" aria-live="polite"></p>
-</form></section><aside><section class="card panel"><p class="eyebrow">Antes de publicar</p><h2>Revisá los detalles</h2><ul class="meta-list"><li><strong>Nombre</strong> Claro y fácil de encontrar</li><li><strong>Fecha</strong> Revisá día y horario</li><li><strong>Inventario</strong> Cargá asientos o cupos</li><li><strong>Publicación</strong> El evento será visible en la agenda</li></ul><hr class="divider"><p class="form-note">La publicación requiere inventario disponible y permisos de organizador.</p></section></aside></div></main>
+</form></section><aside><section class="card panel"><p class="eyebrow">Antes de publicar</p><h2>Revisá los detalles</h2><ul class="meta-list"><li><strong>Nombre</strong> Claro y fácil de encontrar</li><li><strong>Fecha</strong> Revisá día y horario</li><li><strong>Inventario</strong> Cargá asientos o cupos</li><li><strong>Publicación</strong> El evento será visible en la agenda</li></ul><hr class="divider"><p class="form-note">La publicación requiere inventario disponible y permisos de organizador o administrador.</p></section></aside></div></main>
 <footer class="footer"><div class="container footer-row"><span>Ticketera · creación de eventos</span><a href="organizador.html">Panel del organizador</a></div></footer>
 <script>
 const API='http://127.0.0.1:8000';
@@ -37,9 +48,49 @@ let usuario;try{usuario=JSON.parse(localStorage.getItem('ticketera_usuario')||'n
 if(!token||!['event_owner','administrador'].includes(usuario?.rol))location.replace('acceso.html');
 let borrador=null, ocupado=false, publicado=false;
 const modalidad=()=>document.querySelector('input[name="modalidad"]:checked').value;
-function actualizar(){const n=modalidad()==='numerada'; $('numerada').style.display=n?'':'none';$('general').hidden=n; $('filas').disabled=$('porfila').disabled=!n;$('zona').disabled=$('cupo').disabled=n;$('zona').required=$('cupo').required=!n;$('op-numerada').classList.toggle('selected',n);$('op-general').classList.toggle('selected',!n);}
-document.querySelectorAll('input[name="modalidad"]').forEach(e=>e.addEventListener('change',actualizar));actualizar();
+const diferenciada=()=>modalidad()==='numerada'&&$('tarifa').value==='diferenciada';
+const numero=id=>Number($(id).value);
+function configurarCampo(id,activo){$(id).disabled=!activo;$(id).required=activo;}
+function categoriaFila(f){return !diferenciada()?'unica':f<=numero('filas-pref')?'preferencial':f<=numero('filas-pref')+numero('filas-inter')?'intermedia':'economica';}
+function precioCategoria(c){return numero({unica:'precio',preferencial:'precio-pref',intermedia:'precio-inter',economica:'precio-eco'}[c]);}
+function etiquetaFila(n){let r='';while(n>0){n--;r=String.fromCharCode(65+n%26)+r;n=Math.floor(n/26);}return r;}
+function dimensionesValidas(){return ['filas','porfila'].every(id=>Number.isInteger(numero(id))&&numero(id)>=1&&numero(id)<=100);}
+function actualizar(){
+ const n=modalidad()==='numerada',d=diferenciada();
+ $('numerada').style.display=n?'':'none';$('general').hidden=n;$('tipo-precio').hidden=!n;$('tarifa').disabled=!n;
+ $('precio-unico').hidden=d;$('precios-categorias').hidden=!d;$('vista-previa').hidden=!n;
+ ['filas','porfila'].forEach(id=>configurarCampo(id,n));['zona','cupo'].forEach(id=>configurarCampo(id,!n));configurarCampo('precio',!d);
+ ['filas-pref','filas-inter','precio-pref','precio-inter','precio-eco'].forEach(id=>configurarCampo(id,d));
+ const resto=numero('filas')-numero('filas-pref')-numero('filas-inter');
+ $('filas-inter').setCustomValidity(d&&resto<0?'La suma de filas preferenciales e intermedias no puede superar el total.':'');
+ $('filas-restantes').textContent=resto<0?'Revisá la distribución de filas.':`Filas económicas: ${resto}`;
+ $('op-numerada').classList.toggle('selected',n);$('op-general').classList.toggle('selected',!n);
+ $('capacidad-total').textContent=`Capacidad total: ${n?(dimensionesValidas()?numero('filas')*numero('porfila'):0):numero('cupo')} entradas`;
+ const mapa=$('mapa-asientos');mapa.replaceChildren();$('leyenda').replaceChildren();
+ if(!n||!dimensionesValidas()||(d&&resto<0))return;
+ const categorias=new Set();const frag=document.createDocumentFragment();
+ for(let f=1;f<=numero('filas');f++){const c=categoriaFila(f);categorias.add(c);const fila=document.createElement('div');fila.className='preview-row';const label=document.createElement('span');label.className='preview-row-label';label.textContent='Fila '+etiquetaFila(f);fila.append(label);for(let a=1;a<=numero('porfila');a++){const seat=document.createElement('span');seat.className='preview-seat seat-'+c;seat.textContent=a;seat.title=`${etiquetaFila(f)}-${a} · ${c} · $${precioCategoria(c)}`;fila.append(seat);}frag.append(fila);}
+ mapa.append(frag);for(const c of categorias){const item=document.createElement('span');item.className='seat-'+c;item.textContent=`${c==='unica'?'Precio único':c==='economica'?'Económica':c.charAt(0).toUpperCase()+c.slice(1)} · $${precioCategoria(c)}`;$('leyenda').append(item);}
+}
+$('formulario').addEventListener('input',e=>{if(['filas','porfila','cupo','filas-pref','filas-inter','precio','precio-pref','precio-inter','precio-eco'].includes(e.target.id))actualizar();});
+$('formulario').addEventListener('change',e=>{if(e.target.name==='modalidad'||e.target.id==='tarifa')actualizar();});actualizar();
 async function api(path,method,body){const r=await fetch(API+path,{method,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},...(body?{body:JSON.stringify(body)}:{})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:Array.isArray(d.detail)?d.detail.map(x=>x.msg).join('; '):'Error HTTP '+r.status);return d;}
-function payload(){const n=modalidad()==='numerada', precio=Number($('precio').value);const asientos=n?Array.from({length:Number($('filas').value)},(_,f)=>Array.from({length:Number($('porfila').value)},(_,a)=>`Fila ${f+1} - Asiento ${a+1}`)).flat():null;const capacidad=n?asientos.length:Number($('cupo').value);return {nombre:$('titulo').value.trim(),descripcion:$('descripcion').value.trim(),fecha:$('fecha').value+'T'+$('hora').value+':00',lugar:$('lugar').value.trim(),ciudad:$('ciudad').value,categoria:$('categoria').value,imagen:$('imagen').value.trim()||null,precio,capacidad,modalidad:modalidad(),asientos,zonas:n?null:[{nombre:$('zona').value.trim(),capacidad,precio_unitario:precio}]};}
-$('formulario').addEventListener('submit',async e=>{e.preventDefault();if(ocupado||publicado)return;const publicar=e.submitter?.id==='publicar';ocupado=true;$('guardar').disabled=$('publicar').disabled=true;$('mensaje').textContent='Procesando…';try{if(!borrador){const d=await api('/eventos','POST',payload());if(!Number.isInteger(d.id)||d.id<=0)throw new Error('El servidor no devolvió un identificador válido. Revisá el panel antes de reintentar.');borrador=d.id;$('datos').disabled=true;}if(publicar){await api('/eventos/'+borrador+'/publicar','PATCH');publicado=true;$('mensaje').textContent='Evento publicado correctamente. Volvé al panel para consultarlo.';}else{$('mensaje').textContent='Borrador guardado correctamente. Podés publicarlo ahora o volver al panel.';}}catch(err){$('mensaje').textContent=(borrador?'Borrador guardado. ':'')+(err.message||'No se pudo conectar al servidor.');}finally{ocupado=false;$('guardar').disabled=!!borrador;$('publicar').disabled=publicado;}});
+let imagenCargada=null;
+$('imagen').addEventListener('change',()=>{imagenCargada=null;const f=$('imagen').files[0];$('imagen').setCustomValidity(f&&f.size>5*1024*1024?'La imagen supera los 5 MB':'');});
+async function cargarImagen(){
+ const f=$('imagen').files[0];if(!f)return null;if(imagenCargada)return imagenCargada;
+ const datos=new FormData();datos.append('archivo',f);
+ const r=await fetch(API+'/imagenes',{method:'POST',headers:{Authorization:'Bearer '+token},body:datos});
+ const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:'No se pudo cargar la imagen');
+ if(typeof d.ruta!=='string'||!/^\/imagenes\/[a-f0-9]{32}\.(jpg|png|webp)$/.test(d.ruta))throw new Error('Ruta de imagen inválida');
+ imagenCargada=API+d.ruta;return imagenCargada;
+}
+function payload(imagen){
+ const n=modalidad()==='numerada';const asientos=[];
+ if(n){for(let f=1;f<=numero('filas');f++){const fila=etiquetaFila(f),categoria=categoriaFila(f);for(let a=1;a<=numero('porfila');a++){asientos.push({nombre:`${fila}-${a}`,fila,posicion:a,categoria,precio_unitario:precioCategoria(categoria)});}}}
+ const precio=n?asientos.reduce((min,a)=>Math.min(min,a.precio_unitario),Infinity):numero('precio');
+ const capacidad=n?asientos.length:numero('cupo');
+ return {nombre:$('titulo').value.trim(),descripcion:$('descripcion').value.trim(),fecha:$('fecha').value+'T'+$('hora').value+':00',lugar:$('lugar').value.trim(),ciudad:$('ciudad').value,categoria:$('categoria').value,imagen,precio,capacidad,modalidad:modalidad(),asientos:null,asientos_detallados:n?asientos:null,zonas:n?null:[{nombre:$('zona').value.trim(),capacidad,precio_unitario:precio}]};
+}
+$('formulario').addEventListener('submit',async e=>{e.preventDefault();if(ocupado||publicado)return;const publicar=e.submitter?.id==='publicar';ocupado=true;$('guardar').disabled=$('publicar').disabled=true;$('mensaje').textContent='Procesando…';try{if(!borrador){const imagen=await cargarImagen();const d=await api('/eventos','POST',payload(imagen));if(!Number.isInteger(d.id)||d.id<=0)throw new Error('El servidor no devolvió un identificador válido. Revisá el panel antes de reintentar.');borrador=d.id;$('datos').disabled=true;}if(publicar){await api('/eventos/'+borrador+'/publicar','PATCH');publicado=true;$('mensaje').textContent='Evento publicado correctamente. Volvé al panel para consultarlo.';}else{$('mensaje').textContent='Borrador guardado correctamente. Podés publicarlo ahora o volver al panel.';}}catch(err){$('mensaje').textContent=(borrador?'Borrador guardado. ':'')+(err.message||'No se pudo conectar al servidor.');}finally{ocupado=false;$('guardar').disabled=!!borrador;$('publicar').disabled=publicado;}});
 </script></body></html>

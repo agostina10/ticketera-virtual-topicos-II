@@ -1,3 +1,5 @@
+import re
+from fastapi import File, UploadFile, Response
 import os
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -512,6 +514,11 @@ def crear_evento(
     ),
 ):
     asientos = [nombre.strip() for nombre in evento.asientos or []]
+    asientos_detallados = (
+        jsonable_encoder(evento.asientos_detallados)
+        if evento.asientos_detallados is not None
+        else None
+    )
     zonas = [
         {
             "nombre": zona.nombre.strip(),
@@ -552,7 +559,7 @@ def crear_evento(
         "POST",
         f"{CATALOGO_URL}/eventos",
         token,
-        jsonable_encoder(evento, exclude={"asientos", "zonas"}),
+        jsonable_encoder(evento, exclude={"asientos", "zonas", "asientos_detallados"}),
     )
     _validar_respuesta_servicio(
         respuesta_catalogo,
@@ -572,13 +579,16 @@ def crear_evento(
             detail="Catálogo devolvió un borrador de evento inválido",
         )
 
-    if asientos or zonas:
+    if asientos or zonas or asientos_detallados:
+        inventario = {"asientos": asientos, "zonas": zonas}
+        if asientos_detallados is not None:
+            inventario["asientos_detallados"] = asientos_detallados
         try:
             respuesta_ventas = _solicitar_servicio(
                 "POST",
                 f"{VENTAS_URL}/interno/eventos/{evento_id}/inventario",
                 token,
-                {"asientos": asientos, "zonas": zonas},
+                inventario,
             )
             _validar_respuesta_servicio(
                 respuesta_ventas,
@@ -733,3 +743,54 @@ def listar_eventos_del_organizador(
         status_code=respuesta.status_code,
         content=respuesta.json(),
     )
+
+@app.post("/imagenes", status_code=201, dependencies=[Depends(requerir_roles("event_owner", "administrador"))])
+def cargar_imagen(archivo: UploadFile = File(...), credenciales: HTTPAuthorizationCredentials = Depends(autenticacion_bearer)):
+    datos = archivo.file.read(5 * 1024 * 1024 + 1)
+    if len(datos) > 5 * 1024 * 1024:
+        raise HTTPException(413, "La imagen supera los 5 MB")
+    try:
+        with httpx.Client(timeout=15.0) as cliente:
+            respuesta = cliente.post(f"{CATALOGO_URL}/interno/imagenes", headers={"Authorization": f"Bearer {credenciales.credentials}"}, files={"archivo": ("imagen", datos, archivo.content_type or "application/octet-stream")})
+    except httpx.TimeoutException as error:
+        raise HTTPException(504, "Catálogo tardó demasiado en responder") from error
+    except httpx.RequestError as error:
+        raise HTTPException(503, "Catálogo no está disponible") from error
+    _validar_respuesta_servicio(respuesta, "Catálogo", (201,))
+    contenido = _leer_respuesta_json(respuesta, "Catálogo")
+    ruta = contenido.get("ruta")
+    if not isinstance(ruta, str) or not re.fullmatch(r"/imagenes/[a-f0-9]{32}\.(jpg|png|webp)", ruta):
+        raise HTTPException(502, "Catálogo devolvió una ruta inválida")
+    return {"ruta": ruta}
+
+@app.get("/imagenes/{nombre}")
+def obtener_imagen(nombre: str):
+    if not re.fullmatch(r"[a-f0-9]{32}\.(jpg|png|webp)", nombre):
+        raise HTTPException(404, "Imagen no encontrada")
+    try:
+        with httpx.Client(timeout=10.0) as cliente:
+            respuesta = cliente.get(f"{CATALOGO_URL}/imagenes/{nombre}")
+    except httpx.TimeoutException as error:
+        raise HTTPException(504, "Catálogo tardó demasiado en responder") from error
+    except httpx.RequestError as error:
+        raise HTTPException(503, "Catálogo no está disponible") from error
+    _validar_respuesta_servicio(respuesta, "Catálogo", (200,))
+    tipo = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}[nombre.rsplit(".", 1)[1]]
+    return Response(content=respuesta.content, media_type=tipo, headers={"X-Content-Type-Options": "nosniff"})
+
+
+@app.patch("/eventos/{evento_id}", dependencies=[Depends(requerir_roles("event_owner", "administrador"))])
+def editar_evento(evento: ActualizarEvento, evento_id: int = Path(gt=0), credenciales: HTTPAuthorizationCredentials = Depends(autenticacion_bearer)):
+    respuesta = _solicitar_servicio("PATCH", f"{CATALOGO_URL}/eventos/{evento_id}", credenciales.credentials, jsonable_encoder(evento, exclude_unset=True))
+    _validar_respuesta_servicio(respuesta, "Catálogo", (200,))
+    return _leer_respuesta_json(respuesta, "Catálogo")
+
+
+@app.delete("/eventos/{evento_id}")
+def eliminar_evento(evento_id: int = Path(gt=0), usuario=Depends(requerir_roles("event_owner", "administrador")), credenciales=Depends(autenticacion_bearer)):
+    try:
+        with httpx.Client(timeout=20) as cliente:
+            r = cliente.delete(f"{CATALOGO_URL}/eventos/{evento_id}", headers={"Authorization": f"Bearer {credenciales.credentials}"})
+    except httpx.RequestError as error: raise HTTPException(503, "No se confirmó la eliminación. Reintentá.") from error
+    _validar_respuesta_servicio(r, "Catálogo", (200,))
+    return _leer_respuesta_json(r, "Catálogo")

@@ -1,10 +1,9 @@
-
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials
 from pydantic import BaseModel, Field
 
-from app.eventos import ZonaCapacidad
+from app.eventos import AsientoConfigurado, ZonaCapacidad
 from app.autenticacion import (
     esquema_seguridad,
     requerir_roles,
@@ -129,6 +128,7 @@ def comprar_entrada(
 class SolicitudInventario(BaseModel):
     asientos: list[str] = Field(default_factory=list)
     zonas: list[ZonaCapacidad] = Field(default_factory=list)
+    asientos_detallados: list[AsientoConfigurado] | None = None
 
 
 @app.post(
@@ -160,11 +160,19 @@ def crear_inventario(
         raise HTTPException(status_code=404, detail=str(error)) from error
 
     try:
-        resultado = registrar_inventario_evento(
-            evento_id,
-            solicitud.asientos,
-            solicitud.zonas,
-        )
+        if solicitud.asientos_detallados is None:
+            resultado = registrar_inventario_evento(
+                evento_id,
+                solicitud.asientos,
+                solicitud.zonas,
+            )
+        else:
+            resultado = registrar_inventario_evento(
+                evento_id,
+                solicitud.asientos,
+                solicitud.zonas,
+                asientos_detallados=solicitud.asientos_detallados,
+            )
     except InventarioConflictError as error:
         raise HTTPException(
             status_code=409,
@@ -203,3 +211,18 @@ def verificar_inventario_disponible(
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8003)
+
+
+import os
+import httpx
+from .database import eliminar_inventario_sin_compras
+
+@app.delete("/interno/eventos/{evento_id}/inventario", status_code=204, include_in_schema=False)
+def eliminar_inventario(evento_id: int = Path(gt=0), usuario=Depends(requerir_roles("event_owner", "administrador")), credenciales=Depends(esquema_seguridad)):
+    url = os.getenv("CATALOGO_URL", "http://127.0.0.1:8002").rstrip("/")
+    try:
+        r = httpx.get(f"{url}/interno/eventos/{evento_id}/eliminacion", headers={"Authorization": f"Bearer {credenciales.credentials}"}, timeout=5)
+    except httpx.RequestError as error: raise HTTPException(503, "Catálogo no disponible") from error
+    if r.status_code != 200: raise HTTPException(403, "Eliminación no autorizada")
+    if not eliminar_inventario_sin_compras(evento_id): raise HTTPException(409, "Existen compras asociadas")
+    return Response(status_code=204)

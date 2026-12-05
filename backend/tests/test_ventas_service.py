@@ -64,7 +64,11 @@ class FakeSession:
         self.precio_zona = precio_zona
         self.zona_disponible = zona_disponible
         self.statements = []
-
+    def get_bind(self):
+        from types import SimpleNamespace
+        return SimpleNamespace(
+            dialect=SimpleNamespace(name="postgresql")
+        )
     def execute(self, statement, parameters=None):
         sql = str(statement)
         self.statements.append((sql, parameters))
@@ -2271,3 +2275,45 @@ def test_ventas_postgresql_error_de_unicidad_revierte_reserva_parcial(
         "disponible",
         "vendido",
     ]
+
+
+@pytest.mark.parametrize("diferenciado", [False, True])
+def test_configurable_postgresql_200_asientos(ventas_postgresql, diferenciado):
+    client, _, engine, eventos = ventas_postgresql
+    owner, clientes, evento, sufijo = crear_datos_postgresql(engine, eventos_creados=eventos)
+    headers = {"Authorization": f"Bearer {crear_token('event_owner', owner)}"}
+    detalles = []
+    for f in range(20):
+        fila = chr(65 + f)
+        categoria, precio = (("preferencial", 500) if f < 5 else ("intermedia", 390) if f < 12 else ("economica", 150)) if diferenciado else ("economica", 100)
+        for pos in range(1, 11):
+            detalles.append(dict(nombre=f"{fila}{pos}", fila=fila, posicion=pos, categoria=categoria, precio_unitario=precio))
+    ruta = f"/interno/eventos/{evento}/inventario"
+    body = {"asientos_detallados": detalles}
+    r = client.post(ruta, headers=headers, json=body)
+    assert r.status_code == 201, r.text
+    r = client.post(ruta, headers=headers, json=body)
+    assert r.status_code == 200, r.text
+    r = client.get(f"/eventos/{evento}/inventario")
+    assert r.status_code == 200, r.text
+    asientos = {a["nombre"]: a for a in r.json()["asientos"]}
+    assert len(asientos) == 200
+    for esperado in detalles:
+        actual = asientos[esperado["nombre"]]
+        assert all(actual[k] == val for k, val in esperado.items())
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM asientos WHERE evento_id=:e"), {"e": evento}).scalar_one() == 200
+    ids = [asientos[n]["id"] for n in ("A10", "T10")]
+    compra = {"evento_id": evento, "operation_id": sufijo, "asiento_ids": ids}
+    h = {"Authorization": f"Bearer {crear_token('cliente', clientes[0])}"}
+    r = client.post("/compras", headers=h, json=compra)
+    assert r.status_code == 201, r.text
+    assert r.json()["compra"]["total"] == (650 if diferenciado else 200)
+    r = client.post("/compras", headers=h, json=compra)
+    assert r.status_code == 200, r.text
+    assert r.json()["compra"]["idempotente"] is True
+    r = client.post("/compras", headers={"Authorization": f"Bearer {crear_token('cliente', clientes[1])}"}, json={**compra, "operation_id": sufijo + "-otro"})
+    assert r.status_code == 409, r.text
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM compras WHERE evento_id=:e"), {"e": evento}).scalar_one() == 2
+        assert conn.execute(text("SELECT count(*) FROM asientos WHERE evento_id=:e AND estado='vendido'"), {"e": evento}).scalar_one() == 2

@@ -369,6 +369,8 @@ def procesar_compra_agrupada(
 
     try:
         with session_factory.begin() as session:
+            if session.get_bind().dialect.name == "postgresql":
+                session.execute(text("SELECT pg_advisory_xact_lock(74103, :evento_id)"), {"evento_id": evento_id})
             operacion_id = session.execute(
                 text("""
                     INSERT INTO operaciones_compra (

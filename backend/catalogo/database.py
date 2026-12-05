@@ -93,11 +93,13 @@ def consultar_todos_los_eventos():
         ]
 
 
-def actualizar_evento_administrativo(evento_id, cambios):
+def actualizar_evento_administrativo(evento_id, cambios, organizador_id=None):
     with SessionLocal.begin() as session:
-        evento = session.get(Evento, evento_id)
+        evento = session.execute(select(Evento).where(Evento.id == evento_id).with_for_update()).scalar_one_or_none()
         if evento is None:
             return None
+        if organizador_id is not None and evento.organizador_id != organizador_id:
+            raise PermissionError("El evento pertenece a otro organizador")
 
         for campo, valor in cambios.items():
             setattr(evento, campo, valor)
@@ -287,3 +289,20 @@ def consultar_eventos_del_organizador(organizador_id):
             }
             for evento in eventos
         ]
+
+
+def preparar_eliminacion(evento_id, propietario):
+    with SessionLocal.begin() as session:
+        e = session.execute(select(Evento).where(Evento.id == evento_id).with_for_update()).scalar_one_or_none()
+        if e is None: return None
+        if propietario is not None and e.organizador_id != propietario: raise PermissionError("El evento pertenece a otro organizador")
+        if e.estado in ("borrador", "publicado"): e.estado = "eliminando_" + e.estado
+        if e.estado not in ("eliminando_borrador", "eliminando_publicado"): raise ValueError("Estado no válido para eliminar")
+        return e.estado
+
+def finalizar_eliminacion(evento_id, estado, restaurar=False):
+    with SessionLocal.begin() as session:
+        e = session.execute(select(Evento).where(Evento.id == evento_id).with_for_update()).scalar_one_or_none()
+        if e is None or e.estado != estado: return
+        if restaurar: e.estado = estado.removeprefix("eliminando_")
+        else: session.delete(e)

@@ -1,3 +1,11 @@
+import os
+import re
+from io import BytesIO
+from pathlib import Path as FilePath
+from uuid import uuid4
+from PIL import Image, UnidentifiedImageError
+from fastapi import File, UploadFile
+from fastapi.responses import FileResponse
 
 from fastapi import Depends, FastAPI, HTTPException, Path, Response, Query
 from fastapi.security import HTTPAuthorizationCredentials
@@ -279,3 +287,89 @@ def listar_eventos_del_organizador(
         "total": len(eventos),
         "eventos": eventos,
     }
+
+
+MAX_IMAGEN = 5 * 1024 * 1024
+CARPETA_IMAGENES = FilePath(os.getenv("TICKETERA_IMAGENES_DIR", str(FilePath.home() / ".ticketera" / "catalogo" / "imagenes")))
+FORMATOS_IMAGEN = {"JPEG": ("jpg", "image/jpeg"), "PNG": ("png", "image/png"), "WEBP": ("webp", "image/webp")}
+
+@app.post("/interno/imagenes", status_code=201, include_in_schema=False)
+def cargar_imagen(archivo: UploadFile = File(...), usuario=Depends(requerir_roles("event_owner", "administrador"))):
+    datos = archivo.file.read(MAX_IMAGEN + 1)
+    if len(datos) > MAX_IMAGEN:
+        raise HTTPException(413, "La imagen supera los 5 MB")
+    try:
+        with Image.open(BytesIO(datos)) as imagen:
+            formato = imagen.format
+            if formato not in FORMATOS_IMAGEN or imagen.width * imagen.height > 25000000:
+                raise ValueError("Formato o dimensiones inválidos")
+            imagen.verify()
+        with Image.open(BytesIO(datos)) as imagen:
+            imagen.load()
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError, SyntaxError) as error:
+        raise HTTPException(422, "Seleccioná una imagen JPG, PNG o WEBP válida") from error
+    extension, _ = FORMATOS_IMAGEN[formato]
+    nombre = f"{uuid4().hex}.{extension}"
+    CARPETA_IMAGENES.mkdir(parents=True, exist_ok=True)
+    (CARPETA_IMAGENES / nombre).write_bytes(datos)
+    return {"ruta": f"/imagenes/{nombre}"}
+
+@app.get("/imagenes/{nombre}", include_in_schema=False)
+def obtener_imagen(nombre: str):
+    if not re.fullmatch(r"[a-f0-9]{32}\.(jpg|png|webp)", nombre):
+        raise HTTPException(404, "Imagen no encontrada")
+    ruta = CARPETA_IMAGENES / nombre
+    if not ruta.is_file():
+        raise HTTPException(404, "Imagen no encontrada")
+    tipo = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}[ruta.suffix[1:]]
+    return FileResponse(ruta, media_type=tipo, headers={"X-Content-Type-Options": "nosniff"})
+
+
+@app.patch("/eventos/{evento_id}", include_in_schema=False)
+def editar_evento(evento: ActualizarEvento, evento_id: int = Path(gt=0), usuario=Depends(requerir_roles("event_owner", "administrador"))):
+    actual = consultar_propiedad_y_estado_evento(evento_id)
+    if actual is not None and actual["estado"] != "borrador":
+        raise HTTPException(409, "Solo se editan borradores")
+    cambios = evento.model_dump(exclude_unset=True)
+    if "fecha" in cambios:
+        cambios["fecha"] = cambios["fecha"].isoformat()
+    propietario = None if usuario["rol"] == "administrador" else int(usuario["sub"])
+    try:
+        resultado = actualizar_evento_administrativo(evento_id, cambios, organizador_id=propietario)
+    except PermissionError as error:
+        raise HTTPException(403, str(error)) from error
+    if resultado is None:
+        raise HTTPException(404, "Evento no encontrado")
+    return resultado
+
+
+from .database import preparar_eliminacion, finalizar_eliminacion
+import httpx
+
+@app.get("/interno/eventos/{evento_id}/eliminacion", include_in_schema=False)
+def autorizar_eliminacion(evento_id: int = Path(gt=0), usuario=Depends(requerir_roles("event_owner", "administrador"))):
+    e = consultar_propiedad_y_estado_evento(evento_id)
+    if e is None or e["estado"] not in ("eliminando_borrador", "eliminando_publicado"):
+        raise HTTPException(409, "El evento no está en proceso de eliminación")
+    if usuario["rol"] != "administrador" and e["organizador_id"] != int(usuario["sub"]):
+        raise HTTPException(403, "El evento pertenece a otro organizador")
+    return {"autorizado": True}
+
+@app.delete("/eventos/{evento_id}", include_in_schema=False)
+def eliminar_evento(evento_id: int = Path(gt=0), usuario=Depends(requerir_roles("event_owner", "administrador")), credenciales=Depends(esquema_seguridad)):
+    try:
+        estado = preparar_eliminacion(evento_id, None if usuario["rol"] == "administrador" else int(usuario["sub"]))
+    except PermissionError as error: raise HTTPException(403, str(error)) from error
+    except ValueError as error: raise HTTPException(409, str(error)) from error
+    if estado is None: raise HTTPException(404, "Evento no encontrado")
+    url = os.getenv("VENTAS_URL", "http://127.0.0.1:8003").rstrip("/")
+    try:
+        r = httpx.delete(f"{url}/interno/eventos/{evento_id}/inventario", headers={"Authorization": f"Bearer {credenciales.credentials}"}, timeout=10)
+    except httpx.RequestError as error:
+        raise HTTPException(503, "Eliminación pendiente. Reintentá desde el panel.") from error
+    if r.status_code == 409:
+        finalizar_eliminacion(evento_id, estado, restaurar=True)
+        raise HTTPException(409, "No se puede eliminar un evento con compras asociadas")
+    if r.status_code != 204: raise HTTPException(503, "Eliminación pendiente. Reintentá desde el panel.")
+    finalizar_eliminacion(evento_id, estado)
+    return {"mensaje": "Evento eliminado correctamente"}

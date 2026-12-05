@@ -1,144 +1,514 @@
-Trabajo Final – Tópicos de Ingeniería de Software II (2026)
+# Trabajo Final – Tópicos de Ingeniería de Software II (2026)
 
-Plataforma de Ticketera Virtual
+## Plataforma de Ticketera Virtual
 
-Descripción del proyecto
+**Alumna:** María Agostina Giordano  
+**Carrera:** Maestría en Ingeniería de Software  
+**Modalidad:** Individual  
+**Año:** 2026
 
-El proyecto consiste en desarrollar una plataforma de ticketera virtual para la gestión de eventos y la compra de entradas.
+## 1. Descripción del proyecto
 
-El sistema contará con tres tipos de usuarios:
+El proyecto consiste en el desarrollo de una plataforma de ticketera virtual que permite gestionar eventos y realizar la compra de entradas.
 
-- **Administradores:** responsables de la gestión general, mantenimiento y tareas operativas.
-- **Organizadores (Event Owners):** responsables del diseño y publicación de eventos.
-- **Clientes:** usuarios que podrán consultar eventos y comprar entradas.
+La idea es simular el funcionamiento de una ticketera, donde los usuarios puedan consultar diferentes eventos, seleccionar sus entradas y realizar una compra, mientras que los organizadores puedan crear y publicar sus propios eventos.
 
-Funcionalidades principales
+Uno de los principales desafíos del proyecto es garantizar que una misma entrada no pueda venderse dos veces, incluso cuando varios usuarios intenten comprarla al mismo tiempo.
 
-- Autenticación y gestión de los distintos tipos de usuarios.
-- Diseño y publicación de eventos.
-- Compra de entradas numeradas y no numeradas.
-- Prevención de la doble venta de tickets.
-- Solicitud, aprobación y rechazo de devoluciones.
-- Gestión de colas de venta para eventos masivos.
-- Recomendación personalizada de eventos.
-- Búsqueda de eventos por tipo, organizador, participante y fecha, con ordenamiento por relevancia.
+Para el desarrollo del sistema se decidió trabajar con una arquitectura de microservicios, separando las responsabilidades de la aplicación para facilitar su mantenimiento, crecimiento y la incorporación de nuevas funcionalidades.
 
-Desafíos técnicos
+## 2. Objetivos del proyecto
 
-- Arquitectura basada en microservicios.
-- Control de concurrencia e idempotencia.
-- Registro de solicitudes HTTP y medición de tiempos.
-- Implementación de estrategias de caché.
-- Procesamiento asíncrono y gestión de colas de venta.
+- Desarrollar una plataforma funcional para la gestión de eventos y la compra de entradas.
+- Implementar diferentes tipos de usuarios con sus respectivos permisos.
+- Garantizar la integridad de los datos y evitar la doble venta de entradas.
+- Aplicar los conceptos y herramientas trabajados durante la materia.
+- Utilizar una arquitectura de microservicios.
+- Incorporar pruebas automatizadas que permitan verificar el funcionamiento del sistema.
+- Desarrollar el proyecto de manera incremental, utilizando OpenSpec.
 
- Tecnologías y herramientas
+## 3. Tipos de usuarios
 
-- Python para el desarrollo del backend.
-- OpenSpec para el desarrollo guiado por especificaciones.
-- Git para el control de versiones.
-- GitHub para el alojamiento y seguimiento del proyecto.
-- Visual Studio Code como entorno de desarrollo.
+El sistema cuenta con tres tipos de usuarios:
 
+### Administrador
 
-El proyecto se desarrollará de manera incremental, utilizando OpenSpec para gestionar los cambios mediante el siguiente flujo:
+Es el responsable de la gestión general de la plataforma. Puede consultar los usuarios registrados, administrar sus roles y gestionar los eventos del sistema.
 
-Proposal → Specs → Design → Tasks → Implement → Archive.
+### Organizador (Event Owner)
 
-**Etapa I – Core:** backend, APIs, autenticación, compra de tickets y mockups.
+Es el responsable de crear, diseñar y publicar sus propios eventos. Puede definir la información del evento, cargar una imagen, establecer la capacidad y configurar los precios de las entradas.
 
-**Etapa II – Integración:** sistema de recomendaciones y caché.
+También puede consultar sus eventos y editar aquellos que todavía se encuentran en estado borrador.
 
-**Etapa III – Escalabilidad:** colas de venta, devoluciones, búsqueda avanzada y pruebas de estrés.
+### Cliente
 
-Entregables
+Puede registrarse, iniciar sesión, consultar los eventos publicados, utilizar los filtros de búsqueda, seleccionar entradas, realizar compras y consultar su historial.
 
-- Archivo CONTRIBUTE.md con el flujo de trabajo.
-- Changes archivados en OpenSpec con especificaciones, diseño y tareas.
-- Mockups.
+Cada usuario tiene acceso a diferentes funcionalidades según el rol que tenga asignado.
+
+## 4. Funcionalidades desarrolladas en la Etapa I
+
+### Gestión de usuarios
+
+- Registro de nuevos usuarios.
+- Inicio y cierre de sesión.
+- Validación de correos electrónicos registrados.
+- Confirmación y recuperación de contraseña.
+- Autenticación mediante JWT.
+- Almacenamiento seguro de contraseñas mediante bcrypt.
+- Gestión de roles y permisos.
+- Consulta del perfil del usuario.
+- Administración de usuarios.
+
+Para este prototipo se decidió asignar el rol inicial según el dominio del correo electrónico utilizado durante el registro. Esta decisión facilita la demostración de los distintos tipos de usuarios, aunque para un sistema real sería necesario incorporar un mecanismo de autorización adicional para los roles privilegiados.
+
+### Gestión de eventos
+
+Los organizadores pueden crear eventos ingresando diferentes datos:
+
+- Nombre del evento.
+- Descripción.
+- Fecha.
+- Lugar.
+- Ciudad.
+- Categoría.
+- Imagen representativa.
+- Capacidad.
+- Modalidad de las entradas.
+- Precio.
+
+Los eventos pueden guardarse como borradores y publicarse posteriormente.
+
+También se incorporó la posibilidad de seleccionar una imagen desde la computadora, en lugar de ingresar manualmente una dirección URL.
+
+### Catálogo de eventos
+
+El catálogo permite consultar los eventos publicados y acceder a la información de cada uno.
+
+Se incorporaron filtros de búsqueda por nombre, ciudad, categoría y fecha.
+
+Para representar diferentes situaciones se cargaron eventos de demostración correspondientes a distintas ciudades y categorías, como teatro, comedia, rock, jazz, música en vivo y festivales.
+
+### Entradas numeradas y no numeradas
+
+El sistema permite trabajar con dos modalidades de entradas.
+
+**Entradas numeradas:** el organizador puede configurar la cantidad de filas y asientos del evento. También puede establecer un precio único o diferentes precios según la ubicación.
+
+Para facilitar la selección de entradas, se utilizan distintos colores que permiten identificar las categorías de los asientos:
+
+| Categoría | Color |
+|---|---|
+| Preferencial | Verde |
+| Intermedia | Amarillo |
+| Económica | Azul |
+
+Los precios son configurables al momento de crear el evento.
+
+**Entradas no numeradas:** se utilizan para eventos con acceso general, donde el cliente selecciona la cantidad de entradas que desea comprar sin elegir un asiento específico.
+
+### Compra de entradas
+
+El cliente puede seleccionar una o varias entradas, visualizar el importe total y confirmar la compra.
+
+Una vez realizada la operación, las entradas quedan registradas en la base de datos y los asientos comprados dejan de estar disponibles para otros usuarios.
+
+También se incorporó una pantalla de confirmación y un historial donde cada cliente puede consultar sus compras.
+
+El sistema simula el proceso de compra, pero no realiza pagos reales.
+
+### Gestión de eventos desde los paneles
+
+Se desarrollaron pantallas diferenciadas para el administrador y el organizador.
+
+Se incorporaron operaciones de consulta, publicación, edición de borradores y eliminación de eventos.
+
+Para conservar la integridad de la información, los eventos que tienen compras asociadas no pueden eliminarse mediante el flujo normal de la aplicación.
+
+La restricción definitiva de la eliminación exclusivamente al administrador se encuentra pendiente de verificación y ajuste.
+
+## 5. Arquitectura del sistema
+
+Para el desarrollo del proyecto se decidió utilizar una arquitectura basada en microservicios.
+
+Esta arquitectura permite dividir el sistema en servicios más pequeños, donde cada uno tiene una responsabilidad específica.
+
+Actualmente, el sistema está compuesto por tres servicios principales:
+
+### API Gateway
+
+Es el punto de entrada a la aplicación.
+
+Se encarga de recibir las solicitudes del frontend, gestionar la autenticación, validar los permisos de los usuarios y comunicarse con los demás servicios.
+
+### Servicio de Catálogo
+
+Es el responsable de gestionar la información relacionada con los eventos.
+
+Entre sus responsabilidades se encuentran la creación, consulta, publicación y actualización de eventos, los filtros de búsqueda y la gestión de imágenes.
+
+### Servicio de Ventas
+
+Es el responsable de gestionar las entradas, los asientos, la disponibilidad y las compras.
+
+También contiene la lógica necesaria para controlar la concurrencia y evitar que una misma entrada pueda venderse más de una vez.
+
+Los servicios se comunican mediante solicitudes HTTP y cada uno cuenta con su propia base de datos PostgreSQL.
+
+Esta separación permite organizar mejor las responsabilidades y reducir la dependencia entre los distintos componentes.
+
+## 6. Bases de datos
+
+Para el almacenamiento de la información se utiliza PostgreSQL.
+
+Inicialmente se trabajó con una estructura más centralizada, pero durante el desarrollo se decidió separar la información de acuerdo con las responsabilidades de cada microservicio.
+
+| Base de datos | Información almacenada |
+|---|---|
+| ticketera_gateway | Usuarios, roles y recuperación de contraseña. |
+| ticketera_catalogo | Eventos, organizadores, categorías e información del catálogo. |
+| ticketera_ventas | Asientos, zonas, disponibilidad, compras y operaciones de compra. |
+
+Se utiliza SQLAlchemy para trabajar con las bases de datos desde Python y Alembic para gestionar las modificaciones en sus estructuras mediante migraciones.
+
+Además, se configuraron bases de datos independientes para ejecutar las pruebas automatizadas sin utilizar las bases de funcionamiento de la aplicación.
+
+## 7. Desafíos técnicos
+
+### Control de concurrencia
+
+Uno de los desafíos principales es evitar que dos o más usuarios puedan comprar la misma entrada al mismo tiempo.
+
+Para resolver este problema se utilizan transacciones, bloqueos y validaciones sobre la disponibilidad de las entradas.
+
+De esta manera, cuando varios usuarios intentan comprar un mismo asiento, solamente una operación puede completarse correctamente.
+
+### Idempotencia
+
+La idempotencia permite evitar que una misma operación de compra se registre más de una vez.
+
+Por ejemplo, si un usuario realiza una compra y vuelve a enviar la misma solicitud debido a un problema de conexión, el sistema puede identificar que esa operación ya fue procesada.
+
+Para esto se utiliza un identificador de operación asociado al cliente.
+
+### Registro de solicitudes HTTP
+
+Se incorporó un mecanismo de registro de solicitudes HTTP que permite conocer:
+
+- El servicio que recibió la solicitud.
+- El método HTTP utilizado.
+- La ruta solicitada.
+- El código de respuesta.
+- El tiempo de procesamiento.
+
+Esta información permite realizar un seguimiento del funcionamiento de los servicios y facilita la identificación de posibles errores.
+
+Por seguridad, no se registran contraseñas ni tokens de autenticación.
+
+## 8. Tecnologías y herramientas utilizadas
+
+| Tecnología o herramienta | Utilización |
+|---|---|
+| Python | Desarrollo de la lógica del backend. |
+| FastAPI | Creación de las APIs de los microservicios. |
+| PostgreSQL | Almacenamiento persistente de la información. |
+| SQLAlchemy | Comunicación entre Python y las bases de datos. |
+| Alembic | Gestión de migraciones. |
+| Pydantic | Validación de los datos recibidos por las APIs. |
+| JWT | Autenticación de usuarios. |
+| bcrypt | Protección de contraseñas. |
+| HTTPX | Comunicación HTTP entre servicios. |
+| HTML | Estructura de las pantallas. |
+| CSS | Diseño y presentación de la interfaz. |
+| JavaScript | Interacción del frontend con las APIs. |
+| Pillow | Validación de imágenes. |
+| Swagger | Documentación y pruebas de las APIs. |
+| pytest | Ejecución de pruebas automatizadas. |
+| OpenSpec | Desarrollo guiado por especificaciones. |
+| Git | Control de versiones. |
+| GitHub | Alojamiento del repositorio. |
+| GitHub Actions | Automatización de pruebas e integración continua. |
+| Visual Studio Code | Entorno de desarrollo. |
+| GitHub Copilot | Asistencia durante la implementación del proyecto. |
+
+## 9. Metodología de desarrollo
+
+El proyecto se desarrolla de manera incremental, utilizando OpenSpec como herramienta para organizar los requerimientos, las decisiones técnicas y las tareas de implementación.
+
+El flujo de trabajo utilizado es:
+
+**Proposal → Specs → Design → Tasks → Implement → Archive**
+
+Cada cambio comienza con una propuesta donde se describe qué se quiere implementar.
+
+Luego se definen las especificaciones, se toman las decisiones de diseño y se organizan las tareas necesarias.
+
+Una vez realizada la implementación, se ejecutan las pruebas correspondientes y se verifica que el resultado coincida con lo especificado antes de archivar el cambio.
+
+También se utiliza Git para mantener un registro de las modificaciones realizadas durante el desarrollo.
+
+Durante el proyecto se trabajó con GitHub Copilot como herramienta de asistencia para la generación, modificación y revisión de código, utilizando las especificaciones de OpenSpec como guía.
+
+Las funcionalidades desarrolladas se revisaron mediante pruebas automatizadas y pruebas manuales desde Swagger y la interfaz de la aplicación.
+
+## 10. Etapas del proyecto
+
+El proyecto se encuentra dividido en tres etapas, de acuerdo con el enunciado del trabajo final.
+
+### Etapa I – Core
+
+Comprende el desarrollo del núcleo principal de la aplicación:
+
+- Backend y APIs.
+- Arquitectura de microservicios.
+- Autenticación y gestión de usuarios.
+- Gestión y publicación de eventos.
+- Compra de entradas.
+- Control de concurrencia.
+- Idempotencia.
+- Mockups conectados al backend.
+- Pruebas automatizadas.
+
+Estado: implementación principal realizada, con pruebas aprobadas y revisión final de OpenSpec pendiente.
+
+### Etapa II – Integración
+
+Comprende la incorporación de nuevas funcionalidades:
+
+- Sistema de recomendaciones de eventos.
+- Estrategias de caché.
+- Mejora de los tiempos de respuesta.
+
+Como funcionalidad complementaria se propone incorporar un chatbot que permita realizar consultas sobre los eventos disponibles utilizando lenguaje natural.
+
+Estado: pendiente de implementación.
+
+### Etapa III – Escalabilidad
+
+Comprende la incorporación de funcionalidades relacionadas con el crecimiento de la plataforma:
+
+- Colas de venta para eventos masivos.
+- Procesamiento asíncrono.
+- Solicitud y gestión de devoluciones.
+- Búsqueda avanzada de eventos.
+- Pruebas de estrés.
+
+Estado: pendiente de implementación.
+
+## 11. Estructura del proyecto
+
+```text
+backend/
+    app/
+    gateway/
+    catalogo/
+    ventas/
+    migrations/
+    tests/
+
+mockups/
+
+openspec/
+    changes/
+    specs/
+
+docs/
+
+.github/
+    workflows/
+
+README.md
+CONTRIBUTE.md
+```
+
+La carpeta `backend` contiene la lógica de la aplicación, los microservicios, las migraciones y las pruebas.
+
+La carpeta `mockups` contiene las pantallas de la ticketera y su conexión con las APIs.
+
+En `openspec` se encuentran las especificaciones, las propuestas, los diseños y las tareas correspondientes a los cambios realizados.
+
+La carpeta `docs` contiene documentación complementaria del proyecto.
+
+## 12. Configuración y ejecución local
+
+Para ejecutar el proyecto se necesita tener instalado Python y PostgreSQL.
+
+Los siguientes comandos corresponden a un entorno Windows utilizando PowerShell.
+
+### Preparación del entorno
+
+Desde la raíz del proyecto:
+
+```powershell
+cd backend
+py -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+Luego se debe configurar el archivo `.env` utilizando `.env.example` como referencia.
+
+En este archivo se establecen las conexiones a las bases de datos, las direcciones de los servicios y la clave utilizada para la autenticación.
+
+Las bases de datos PostgreSQL deben existir previamente.
+
+Por seguridad, el archivo `.env` no debe subirse al repositorio.
+
+### Migraciones
+
+Las migraciones permiten crear y actualizar las estructuras de las bases de datos.
+
+Desde la carpeta `backend`, se pueden ejecutar las migraciones de los microservicios con los siguientes comandos:
+
+```powershell
+python -c "from dotenv import load_dotenv; load_dotenv('.env', override=True); from alembic.config import Config; from alembic import command; command.upgrade(Config('gateway/alembic.ini'), 'head')"
+```
+
+```powershell
+python -c "from dotenv import load_dotenv; load_dotenv('.env', override=True); from alembic.config import Config; from alembic import command; command.upgrade(Config('catalogo/alembic.ini'), 'head')"
+```
+
+```powershell
+python -c "from dotenv import load_dotenv; load_dotenv('.env', override=True); from alembic.config import Config; from alembic import command; command.upgrade(Config('ventas/alembic.ini'), 'head')"
+```
+
+Antes de ejecutar las migraciones se debe verificar que las conexiones correspondan a las bases de datos deseadas.
+
+### Inicio de los microservicios
+
+Cada microservicio debe ejecutarse en una terminal independiente, desde la carpeta `backend` y con el entorno virtual activado.
+
+**Terminal 1 – Gateway**
+
+```powershell
+python -m uvicorn gateway.main:app --reload --port 8000 --env-file .env
+```
+
+**Terminal 2 – Catálogo**
+
+```powershell
+python -m uvicorn catalogo.main:app --reload --port 8002 --env-file .env
+```
+
+**Terminal 3 – Ventas**
+
+```powershell
+python -m uvicorn ventas.main:app --reload --port 8003 --env-file .env
+```
+
+### Inicio del frontend
+
+Desde la raíz del proyecto, abrir una cuarta terminal y ejecutar:
+
+```powershell
+cd mockups
+python -m http.server 5500
+```
+
+Luego ingresar desde el navegador a:
+
+http://localhost:5500/index.html
+
+### Documentación de las APIs
+
+FastAPI permite consultar la documentación de cada servicio mediante Swagger.
+
+| Servicio | Dirección |
+|---|---|
+| Gateway | http://127.0.0.1:8000/docs |
+| Catálogo | http://127.0.0.1:8002/docs |
+| Ventas | http://127.0.0.1:8003/docs |
+
+Desde estas direcciones se pueden consultar y probar los diferentes endpoints.
+
+## 13. Pruebas realizadas
+
+Durante el desarrollo se realizaron diferentes tipos de pruebas para verificar el funcionamiento del sistema.
+
+- Pruebas unitarias.
+- Pruebas de integración.
+- Pruebas de autenticación.
+- Pruebas de registro de usuarios.
+- Pruebas de validación de roles.
+- Pruebas de creación y publicación de eventos.
+- Pruebas de compra de entradas numeradas y no numeradas.
+- Pruebas de concurrencia.
+- Pruebas de idempotencia.
+- Pruebas de regresión.
+- Pruebas manuales desde la interfaz y Swagger.
+
+Para ejecutar las pruebas automatizadas, desde la carpeta `backend`:
+
+```powershell
+python -m pytest -q -rs
+```
+
+### Últimos resultados obtenidos
+
+| Resultado | Cantidad |
+|---|---:|
+| Pruebas aprobadas | 156 |
+| Pruebas fallidas | 0 |
+| Pruebas omitidas | 7 |
+| Advertencias | 1 |
+
+Las siete pruebas omitidas corresponden a componentes heredados del monolito inicial que requieren una base de datos de pruebas específica.
+
+La advertencia corresponde a una dependencia utilizada por las herramientas de testing.
+
+### Aislamiento de las pruebas
+
+Durante el desarrollo se detectó que algunas ejecuciones anteriores habían generado usuarios y eventos de prueba en las bases utilizadas por la aplicación.
+
+Para solucionar este problema se realizaron respaldos y se eliminaron los registros identificados como datos de prueba.
+
+Posteriormente se incorporó el archivo `tests/conftest.py`, que permite cargar y validar la configuración de las bases de pruebas desde `.env.test`.
+
+Las bases utilizadas para las pruebas son:
+
+- ticketera_gateway_test
+- ticketera_catalogo_test
+- ticketera_ventas_test
+
+Después de ejecutar nuevamente las 156 pruebas, se verificó que los usuarios y eventos de prueba eliminados no volvieran a aparecer en las bases principales.
+
+Esta separación permite realizar pruebas sin afectar los datos utilizados para demostrar el funcionamiento de la ticketera.
+
+## 14. Control de versiones e integración continua
+
+Se utiliza Git para registrar los cambios realizados durante el desarrollo y GitHub para almacenar el repositorio.
+
+El trabajo se organiza mediante ramas de desarrollo, lo que permite incorporar modificaciones sin afectar directamente la rama principal.
+
+También se cuenta con un workflow de GitHub Actions para automatizar la ejecución de pruebas y la validación de migraciones.
+
+Los cambios más recientes deberán verificarse nuevamente en GitHub Actions, una vez publicados en el repositorio.
+
+El flujo de trabajo se encuentra documentado en el archivo `CONTRIBUTE.md`.
+
+## 15. Entregables
+
+De acuerdo con lo solicitado en el trabajo final, el proyecto contempla los siguientes entregables:
+
+- Repositorio del proyecto.
+- Archivo README.md.
+- Archivo CONTRIBUTE.md.
+- Especificaciones, diseños y tareas en OpenSpec.
+- Changes archivados una vez completados y verificados.
+- Mockups de la aplicación.
 - APIs funcionales.
 - Pruebas unitarias.
 - Bitácora de documentación.
 
-## Mockups – Etapa I: Core
+## 16. Consideraciones finales
 
-Los mockups de la carpeta [`mockups/`](./mockups/) conservan la estética de la Ticketera. El catálogo, el registro, el inicio de sesión, las compras y las pantallas protegidas se conectan con las APIs locales; para probar esas funciones, inicia los servicios con `backend/.env.test` y sirve la carpeta con VS Code Live Server.
+El desarrollo de este proyecto me permitió aplicar diferentes conceptos trabajados durante la materia, relacionando la teoría con la implementación de una aplicación.
 
-La carga de los 35 eventos de demostración y su ejecución segura solo contra las bases aisladas está documentada en [`docs/ETAPA1_API_FRONTEND.md`](./docs/ETAPA1_API_FRONTEND.md#seed-de-eventos-de-demostración).
+Durante el proceso fueron surgiendo nuevas necesidades y situaciones que llevaron a revisar algunas decisiones iniciales, modificar las especificaciones y realizar ajustes en la arquitectura y en las funcionalidades.
 
-Incluyen inicio de sesión y registro, eventos publicados, detalle y selección de entradas, historial, panel del organizador y administración. La navegación muestra opciones según el rol autenticado y el backend aplica los permisos; algunas pantallas de gestión conservan contenido demostrativo. No se procesan pagos reales.
+El uso de OpenSpec permitió organizar estos cambios y mantener un seguimiento de las tareas realizadas y pendientes.
 
-## Backend: configuración local
+También fue importante incorporar pruebas automatizadas, ya que permitieron detectar errores y comprobar que las modificaciones realizadas no afectaran funcionalidades que ya estaban implementadas.
 
-Los pasos siguientes están escritos para PowerShell en Windows. Las bases lógicas PostgreSQL deben existir antes de ejecutar Alembic; el repositorio no las crea. Use bases de desarrollo o temporales aisladas, nunca una base de producción.
-
-1. Desde la raíz del repositorio, cree el entorno Python e instale dependencias:
-
-   ```powershell
-   Set-Location .\backend
-   py -m venv .venv
-   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-   Copy-Item .env.example .env
-   ```
-
-2. Edite `.env` con URLs y una clave JWT locales. `.env.example` contiene únicamente placeholders. No suba `.env` ni secretos al repositorio.
-
-   Las URLs son:
-
-   - `DATABASE_URL`: base PostgreSQL transitoria del Core (`ticketera_db`).
-   - `TICKETERA_SOURCE_DATABASE_URL`: no se requiere en Etapa I; los importadores históricos no forman parte del flujo actual.
-   - `GATEWAY_DATABASE_URL`, `CATALOGO_DATABASE_URL` y `VENTAS_DATABASE_URL`: bases propietarias independientes.
-   - `CATALOGO_URL` y `VENTAS_URL`: direcciones internas; por defecto, puertos `8002` y `8003`.
-
-   Gateway, Catálogo y Ventas leen sus variables desde el entorno del proceso. En cada terminal PowerShell, cargue `.env` antes de iniciar un servicio o ejecutar Alembic:
-
-   ```powershell
-   Get-Content .env | Where-Object { $_ -match '^\s*[A-Za-z_][A-Za-z0-9_]*=' } | ForEach-Object {
-       $name, $value = $_ -split '=', 2
-       Set-Item "Env:$name" $value
-   }
-   ```
-
-## Migraciones
-
-Desde `backend`, con las variables correspondientes cargadas, cada Alembic apunta a su propia URL:
-
-```powershell
-.\.venv\Scripts\python.exe -m alembic -c alembic.ini upgrade head
-.\.venv\Scripts\python.exe -m alembic -c gateway\alembic.ini upgrade head
-.\.venv\Scripts\python.exe -m alembic -c catalogo\alembic.ini upgrade head
-.\.venv\Scripts\python.exe -m alembic -c ventas\alembic.ini upgrade head
-```
-
-Estos comandos aplican migraciones al destino configurado; no crean la base PostgreSQL. Verifique la URL y el nombre del destino antes de ejecutarlos y no los ejecute contra las bases actuales para probar migraciones limpias. La verificación de `upgrade head` desde bases vacías está preparada en GitHub Actions, que crea cuatro bases PostgreSQL descartables y ejecuta la migración de cada servicio. Queda pendiente hasta que el workflow termine exitosamente; no se repitieron migraciones sobre las bases actuales.
-
-## Datos históricos fuera del alcance de Etapa I
-
-La Etapa I no incluye la importación histórica desde SQLite ni la distribución de datos desde `ticketera_db`. La conciliación detectó filas de pruebas persistentes y conflictos de procedencia no resuelta; no es seguro importar, sobrescribir ni eliminar esos datos. Los respaldos y las cuatro bases PostgreSQL actuales se conservan intactos. La evidencia y el detalle de la conciliación están en [baseline.md](./openspec/changes/migracion-postgresql-servicios-core/baseline.md). No ejecute los importadores existentes ni realice un cutover histórico como parte de esta etapa.
-
-## Arranque local de servicios
-
-Inicie cada servicio en una terminal independiente, desde `backend`, cargando `.env` en cada terminal:
-
-```powershell
-.\.venv\Scripts\python.exe -m uvicorn gateway.main:app --host 127.0.0.1 --port 8000
-.\.venv\Scripts\python.exe -m uvicorn catalogo.main:app --host 127.0.0.1 --port 8002
-.\.venv\Scripts\python.exe -m uvicorn ventas.main:app --host 127.0.0.1 --port 8003
-```
-
-El monolito legado se ejecuta por separado con `python -m uvicorn main:app --host 127.0.0.1 --port 8000`; no lo inicie simultáneamente con Gateway en el mismo puerto.
-
-## Pruebas
-
-Desde `backend`:
-
-```powershell
-.\.venv\Scripts\python.exe -m pytest -q
-```
-
-La suite completa contiene pruebas con PostgreSQL configurado, SQLite en memoria y dobles HTTP. Algunas pruebas PostgreSQL insertan filas sintéticas y no las eliminan automáticamente. No la ejecute contra las bases usadas por la aplicación: use una base de pruebas aislada o GitHub Actions, cuyo PostgreSQL es descartable. Los resultados históricos —129 aprobadas, 0 fallidas y 0 omitidas— y las limitaciones de su desglose están en [baseline.md](./openspec/changes/migracion-postgresql-servicios-core/baseline.md); no es necesario repetirlos localmente.
-
-## Logs HTTP y CI
-
-Gateway, Catálogo y Ventas registran cada solicitud HTTP con el nombre del servicio, método, ruta, código de respuesta y duración en milisegundos. La ruta se registra como plantilla cuando Starlette la identifica; las rutas no reconocidas se omiten del campo para evitar registrar valores arbitrarios. No se registran query strings, cuerpos, encabezados, contraseñas ni tokens. La salida usa el logger de Uvicorn y se emite al destino de logs configurado por el servidor.
-
-El workflow [backend.yml](./.github/workflows/backend.yml) de GitHub Actions corre en cada push y pull request. Cada ejecución levanta un PostgreSQL efímero, crea bases vacías independientes para Core, Gateway, Catálogo y Ventas, aplica las cuatro migraciones Alembic y ejecuta `pytest` en Core. Todas las bases del job se descartan al terminar; no se usan las bases locales. La verificación de migraciones quedará acreditada cuando este workflow finalice exitosamente en GitHub.
+La plataforma se desarrolla de manera incremental, priorizando primero el funcionamiento del núcleo principal para luego incorporar recomendaciones, caché y funcionalidades relacionadas con la escalabilidad del sistema.

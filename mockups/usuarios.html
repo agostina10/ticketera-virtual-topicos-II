@@ -1,6 +1,7 @@
 <!doctype html>
 <html lang="es">
 <head>
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Administración de usuarios | Ticketera</title>
@@ -59,7 +60,7 @@
       </div>
       <p id="estado" role="status" class="form-note" style="margin-top: 14px"></p>
     </section>
-  </main>
+  <section style="margin-top:34px"><h2>Gestión de eventos</h2><div class="table-wrap"><table><thead><tr><th>Evento</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="lista-eventos-admin"></tbody></table></div><p id="eventos-admin-mensaje" role="status"></p></section></main>
 
   <footer class="footer"><div class="container footer-row"><span>Ticketera · administración de usuarios</span><a href="index.html">Volver al sitio</a></div></footer>
 <script>
@@ -104,5 +105,15 @@ async function cargar() {
 document.getElementById("filtro").addEventListener("input",mostrar);
 document.getElementById("rol").addEventListener("change",mostrar);
 cargar().catch(e=>estado.textContent=e.message);
+</script><dialog id="editor-evento" class="card" style="width:min(560px,92vw);max-height:90vh;overflow:auto;margin:auto"><h2>Editar evento</h2><form id="form-editor"><div class="field"><label>Nombre<input name="nombre" type="text" required></label></div><div class="field"><label>Lugar<input name="lugar" type="text" required></label></div><div class="field"><label>Ciudad<input name="ciudad" type="text" required></label></div><div class="field"><label>Categoría<input name="categoria" type="text" required></label></div><div class="field"><label>Fecha y hora<input name="fecha" type="datetime-local" required></label></div><div class="field"><label>Descripción<textarea name="descripcion"></textarea></label></div><div class="field"><label>Cambiar imagen (opcional)<input type="file" name="imagen" accept="image/jpeg,image/png,image/webp"></label></div><p id="editor-mensaje" role="status"></p><button class="button" type="submit">Guardar cambios</button> <button class="button secondary" type="button" onclick="document.getElementById('editor-evento').close()">Cancelar</button></form></dialog><script>
+(() => {
+const API='http://127.0.0.1:8000', token=()=>localStorage.getItem('ticketera_token');
+const $=id=>document.getElementById(id);
+async function req(path,method='GET',body){const headers={Authorization:`Bearer ${token()}`};if(body && !(body instanceof FormData)){headers['Content-Type']='application/json';body=JSON.stringify(body);}const r=await fetch(API+path,{method,headers,body,cache:'no-store'});const d=await r.json().catch(()=>null);if(!r.ok)throw Error(typeof d?.detail==='string'?d.detail:JSON.stringify(d?.detail||r.status));return d;}
+window.editarEvento=function(e,recargar){const dialog=$('editor-evento');const form=$('form-editor');for(const k of ['nombre','descripcion','lugar','ciudad','categoria'])form.elements[k].value=e[k]||'';form.elements.fecha.value=(e.fecha||'').slice(0,16);form.elements.imagen.value='';$('editor-mensaje').textContent='';dialog.showModal();form.onsubmit=async ev=>{ev.preventDefault();const b=form.querySelector('[type=submit]');b.disabled=true;try{const datos={};for(const k of ['nombre','descripcion','lugar','ciudad','categoria','fecha'])datos[k]=form.elements[k].value;const file=form.elements.imagen.files[0];if(file){const fd=new FormData();fd.append('archivo',file);datos.imagen=(await req('/imagenes','POST',fd)).ruta;}await req('/eventos/'+e.id,'PATCH',datos);dialog.close();await recargar();}catch(err){$('editor-mensaje').textContent=err.message;}finally{b.disabled=false;}};};
+window.botonEliminarEvento=(e,recargar,mensaje)=>{const b=document.createElement('button');b.type='button';b.className='button secondary';b.textContent='Eliminar';b.onclick=async()=>{if(!confirm('¿Eliminar el evento '+e.nombre+'? Esta acción no se puede deshacer.'))return;b.disabled=true;try{await req('/eventos/'+e.id,'DELETE');await recargar();}catch(err){mensaje.textContent=err.message;b.disabled=false;}};return b;};
+window.cargarEventosAdmin=async()=>{const lista=$('lista-eventos-admin');try{const d=await req('/administrador/eventos');lista.replaceChildren();for(const e of d.eventos){const tr=lista.insertRow();tr.insertCell().textContent=e.nombre;tr.insertCell().textContent=e.estado;const celda=tr.insertCell();if(e.estado==='borrador'){const b=document.createElement('button');b.className='button secondary';b.textContent='Editar';b.onclick=()=>editarEvento(e,cargarEventosAdmin);celda.append(b);}celda.append(botonEliminarEvento(e,cargarEventosAdmin,$('eventos-admin-mensaje')));}}catch(err){$('eventos-admin-mensaje').textContent=err.message;}};
+if($('lista-eventos-admin'))cargarEventosAdmin();
+})();
 </script></body>
 </html>

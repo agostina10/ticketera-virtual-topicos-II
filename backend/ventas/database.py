@@ -1,7 +1,7 @@
 import os
 from decimal import Decimal
 
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.exc import IntegrityError
@@ -47,7 +47,7 @@ class InventarioConflictError(Exception):
     pass
 
 
-def _normalizar_inventario(asientos, zonas):
+def _normalizar_inventario(asientos, zonas, asientos_detallados=None):
     asientos_normalizados = [nombre.strip() for nombre in asientos]
     zonas_normalizadas = [
         (
@@ -72,10 +72,37 @@ def _normalizar_inventario(asientos, zonas):
         raise ValueError("No se permiten zonas duplicadas")
     if any(precio is not None and precio <= 0 for _, _, precio in zonas_normalizadas):
         raise ValueError("El precio unitario de la zona debe ser positivo")
+    if asientos_detallados is not None:
+        if asientos_normalizados or zonas_normalizadas:
+            raise ValueError("No combines asientos configurados con inventario anterior o zonas")
+        if not asientos_detallados:
+            raise ValueError("Indicá al menos un asiento configurado")
+        detalles = []
+        for asiento in asientos_detallados:
+            nombre = asiento.nombre.strip()
+            fila = asiento.fila.strip()
+            categoria = asiento.categoria.strip()
+            posicion = asiento.posicion
+            precio = Decimal(str(asiento.precio_unitario))
+            if not nombre or not fila or not categoria or posicion <= 0:
+                raise ValueError("Los datos del asiento configurado no son válidos")
+            if not precio.is_finite() or precio <= 0 or precio >= Decimal("100000000") or precio != precio.quantize(Decimal("0.01")):
+                raise ValueError("El precio del asiento debe ser positivo y válido")
+            detalles.append((nombre, fila, posicion, categoria, precio))
+        if len({a[0] for a in detalles}) != len(detalles):
+            raise ValueError("No se permiten asientos duplicados")
+        if len({(a[1], a[2]) for a in detalles}) != len(detalles):
+            raise ValueError("No se permiten ubicaciones duplicadas")
+        return detalles, zonas_normalizadas
+
     if not asientos_normalizados and not zonas_normalizadas:
         raise ValueError("El inventario debe incluir asientos o zonas")
 
-    return asientos_normalizados, zonas_normalizadas
+    distribucion_demo = _es_distribucion_demo(asientos_normalizados)
+    return [
+        (nombre, *(_metadatos_asiento(nombre) if distribucion_demo else (None, None, None, None)))
+        for nombre in asientos_normalizados
+    ], zonas_normalizadas
 
 
 def _inventario_coincide(session, evento_id, asientos, zonas):
@@ -100,16 +127,7 @@ def _inventario_coincide(session, evento_id, asientos, zonas):
     if not asientos_existentes and not zonas_existentes:
         return False
 
-    distribucion_demo = _es_distribucion_demo(asientos)
-    asientos_esperados = []
-    for nombre in asientos:
-        metadatos = (
-            _metadatos_asiento(nombre)
-            if distribucion_demo
-            else (None, None, None, None)
-        )
-        asientos_esperados.append((nombre, *metadatos))
-    asientos_esperados.sort()
+    asientos_esperados = sorted(asientos)
     asientos_actuales = sorted(
         (
             asiento.nombre,
@@ -145,15 +163,21 @@ def _metadatos_asiento(nombre):
     return fila, posicion, categoria, precio
 
 
-def registrar_inventario_evento(evento_id, asientos, zonas):
+def registrar_inventario_evento(evento_id, asientos, zonas, asientos_detallados=None):
     asientos_normalizados, zonas_normalizadas = _normalizar_inventario(
         asientos,
         zonas,
+        asientos_detallados,
     )
-    distribucion_demo = _es_distribucion_demo(asientos_normalizados)
 
     try:
         with SessionLocal.begin() as session:
+            # Serializa altas de inventario del mismo evento en PostgreSQL.
+            if session.get_bind().dialect.name == "postgresql":
+                session.execute(
+                    text("SELECT pg_advisory_xact_lock(74103, :evento_id)"),
+                    {"evento_id": evento_id},
+                )
             if _inventario_coincide(
                 session,
                 evento_id,
@@ -173,12 +197,7 @@ def registrar_inventario_evento(evento_id, asientos, zonas):
                     "El inventario existente tiene contenido diferente"
                 )
 
-            for nombre in asientos_normalizados:
-                fila, posicion, categoria, precio = (
-                    _metadatos_asiento(nombre)
-                    if distribucion_demo
-                    else (None, None, None, None)
-                )
+            for nombre, fila, posicion, categoria, precio in asientos_normalizados:
                 session.add(
                     Asiento(
                         evento_id=evento_id,
@@ -385,3 +404,16 @@ def consultar_compras_cliente(cliente_id):
             }
             for compra, fecha_compra, total, fila, posicion, zona_nombre in compras
         ]
+
+def eliminar_inventario_sin_compras(evento_id):
+    from sqlalchemy import delete
+    from .models import Compra, OperacionCompra
+    with SessionLocal.begin() as session:
+        if session.get_bind().dialect.name == "postgresql":
+            session.execute(text("SELECT pg_advisory_xact_lock(74103, :evento_id)"), {"evento_id": evento_id})
+        for modelo in (Compra, OperacionCompra):
+            if session.execute(select(modelo.id).where(modelo.evento_id == evento_id).limit(1)).first():
+                return False
+        session.execute(delete(Asiento).where(Asiento.evento_id == evento_id))
+        session.execute(delete(Zona).where(Zona.evento_id == evento_id))
+        return True

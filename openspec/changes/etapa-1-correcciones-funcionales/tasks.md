@@ -1,138 +1,208 @@
-Tasks
-1. Registro y autenticación
-- [x] 1.1 Añadir normalización y validaciones de nombre, correo y contraseña en Usuario y verificar pruebas de 422 y duplicados.
-- [x] 1.2 Añadir confirmación de contraseña y política documentada; verificar coincidencia y rechazo de contraseñas débiles.
-- [x] 1.3 Normalizar correos antes de insertar y consultar; verificar unicidad con un registro repetido.
-- [x] 1.4 Mantener bcrypt y asignación cliente; verificar que el hash no sea reversible y el rol correcto.
-- [x] 1.5 Actualizar mensajes de duplicado y enlace de recuperación; verificar el texto exacto y el estado 409.
-- [x] 1.6 Incorporar recuperación con token temporal y persistencia preparada; verificar vencido, reutilizado y restablecimiento válido.
-- [x] 1.7 Mantener manejo JWT, vencimiento, roles y cierre de sesión del frontend; verificar 401, 403 y logout.
-2. Integración del frontend
-- [x] 2.1 Transformar acceso.html en formulario real con fetch; verificar registro, login, errores y recuperación.
-- [x] 2.2 Integrar el catálogo con GET /eventos y estados de carga; verificar datos reales y contador dinámico.
-- [x] 2.3 Implementar filtros por nombre, ciudad, categoría y fecha; verificar combinación y mensaje sin resultados.
-- [x] 2.4 Generar páginas o vistas de detalle por evento_id; verificar publicado existente y no encontrado.
-- [x] 2.5 Mantener estilos actuales y prototipo visual; verificar que no haya referencias estáticas engañosas.
-3. Catálogo y eventos
-- [x] 3.1 Extender modelos y payload de eventos con ciudad, categoría, precio, imagen, capacidad y modalidad.
-- [x] 3.2 Preparar migraciones para los nuevos metadatos; verificar SQL y estado sin aplicarlas.
-- [x] 3.3 Exponer el evento seleccionado desde Catálogo y Gateway; verificar contrato completo y borradores excluidos.
-- [x] 3.4 Permitir carga de imagen por organizador usando rutas o archivos autorizados; verificar asociaciones válidas.
-- [x] 3.5 Crear seed de aproximadamente 15 eventos de música y teatro; verificar 5 ciudades y categorías requeridas.
-- [x] 3.6 Aplicar precios entre $150 y $500 en el seed; verificar rangos y datos ficticios.
-- [x] 3.7 Hacer el seed idempotente y no destructivo; verificar repetición sin duplicados ni eliminaciones.
-- [x] 3.8 Preparar afiches originales con títulos coincidentes; verificar dimensiones uniformes y nombres asociados.
-4. Inventario y compras
-- [x] 4.1 Exponer consulta pública de asientos y zonas por evento; verificar disponibles, vendidos y capacidades.
-- [x] 4.2 Actualizar entradas.html con mapa dinámico y bloqueo visual de ocupados; verificar recarga y selección real.
-- [x] 4.3 Calcular resumen e importe desde datos reales del evento; verificar numerada, general y total.
-- [x] 4.4 Confirmar compras por POST /compras y mostrar solo éxito persistido; verificar replay e idempotencia.
-- [x] 4.5 Reutilizar concurrencia e integridad existentes; verificar mismo asiento y última unidad.
-- [x] 4.6 Mostrar agotados y entradas insuficientes; verificar respuestas sin inventario negativo.
-- [x] 4.7 Agregar consulta de compras del usuario; verificar privacidad y estado vacío.
-- [x] 4.8 Integrar historial visible en el frontend; verificar que solo muestre compras propias.
-5. Pruebas y seguridad
-- [x] 5.1 Añadir pruebas unitarias de registro, formato, duplicados y contraseñas.
-- [x] 5.2 Añadir pruebas de recuperación vencida, reutilizada y exitosa.
-- [x] 5.3 Añadir pruebas de JWT vencido, logout y permisos por rol.
-- [x] 5.4 Añadir pruebas de filtros, detalle, eventos agotados y contador dinámico.
-- [x] 5.5 Añadir pruebas de inventario, compra numerada, compra general y historial.
-- [x] 5.6 Ejecutar solo pruebas aisladas con SQLite o bases temporales autorizadas; verificar que no alteren datos existentes.
-- [x] 5.7 Ejecutar pruebas de concurrencia e idempotencia contra una base autorizada o efímera.
-- [x] 5.8 Actualizar documentación de API y mockups; verificar comandos y rutas sin secretos.
-6. Registro, sesiones y permisos por rol
-- [x] 6.1 Adaptar las respuestas de validación del registro y su presentación para errores de campo, correo duplicado y contraseña inválida; verificar que nunca aparezca [object Object].
-- [x] 6.2 Mostrar el mensaje exacto de registro exitoso y limpiar todos los campos sin iniciar sesión; verificar texto y limpieza en la interfaz.
-- [x] 6.3 Aplicar permisos backend para clientes, organizadores propietarios y administradores, incluida la prohibición de escalar el rol desde el registro; verificar 401/403 y límites de propiedad.
-- [x] 6.4 Adaptar navegación, identidad visible y cierre de sesión según rol; verificar cliente, organizador, administrador y usuario anónimo.
-- [x] 6.5 Completar la gestión administrativa de usuarios y eventos con endpoints protegidos; verificar que solo administradores accedan y que cambios no autorizados no persistan.
-- [x] 6.6 Actualizar documentación de autenticación y matriz de permisos; verificar rutas, mensajes y ejemplos sin secretos.
-7. Catálogo, filtros y eventos de demostración
-- [x] 7.1 Unificar el filtro de Música y Música en vivo preservando la etiqueta de cada afiche; verificar filtros de nombre, ciudad, categoría y fecha individuales y combinados.
-- [x] 7.2 Incorporar los 20 eventos nuevos vinculados a sus PNG, con nombres, ciudades, categorías, fechas y precios cotejados; verificar la matriz contra los afiches.
-- [x] 7.3 Asignar horarios, lugares y modalidades requeridos, preservando los 15 eventos anteriores; verificar las cinco zonas generales y los 15 inventarios numerados nuevos.
-- [x] 7.4 Hacer el seed no destructivo e idempotente para los 35 eventos e inventarios; ejecutarlo dos veces en Catálogo/Ventas aislados y verificar cero duplicados, eliminaciones o cambios de compras existentes.
-- [x] 7.5 Completar el catálogo dinámico y detalles para todos los eventos publicados, incluidos estados agotados; verificar disponibilidad y presentación de afiches con proporción intacta.
-- [x] 7.6 Actualizar documentación de catálogo, datos de demostración y ejecución segura del seed; verificar comandos contra .env.test.
-8. Precios, inventario y compras atómicas en Ventas
-- [x] 8.1 Inspeccionar en la base aislada el esquema y referencias de compras/asientos, preparar una migración aditiva para filas, precios y operaciones agrupadas, y verificar que no renombre ni elimine asientos ni pierda compras.
-- [x] 8.2 Aplicar la migración solo en ticketera_ventas_test y probar backfill, restricciones, rollback y preservación de identificadores con datos históricos representativos.
-- [x] 8.3 Persistir precios ARS 500/390/150 por fila y precio unitario para zonas generales; verificar que la API expone valores del backend y rechaza precios manipulados por el cliente.
-- [x] 8.4 Implementar compra multi-asiento y cantidad general con consumo y registro en una transacción; verificar rollback total si falta cualquier asiento/unidad.
-- [x] 8.5 Mantener idempotencia por (cliente_id, operation_id) para la operación completa; probar replay idéntico, payload conflictivo, orden distinto de asientos y concurrencia PostgreSQL.
-- [x] 8.6 Conservar compras históricas y añadir precio cobrado a nuevas entradas; verificar que historial antiguo sin importe no se recalcula con precios actuales.
-- [x] 8.7 Actualizar documentación de API, migraciones y compras; verificar los ejemplos de solicitud y respuesta sin datos sensibles.
-9. Interfaz de selección, compra e historial
-- [x] 9.1 Implementar escenario, tres filas ordenadas, precios y leyenda de estados en la selección numerada; verificar A1-A8, B1-B8, C1-C8 y bloqueo de ocupados.
-- [x] 9.2 Permitir selección de varias butacas y total calculado con precios recibidos del backend; verificar combinación de filas y actualización tras conflicto.
-- [x] 9.3 Añadir selector de cantidad para acceso general con disponibles, precio unitario y total; verificar cero, exceso de disponibilidad y compra válida.
-- [x] 9.4 Mostrar confirmación agrupada e historial privado con entradas, precios y total; verificar que un cliente no accede a compras ajenas.
-- [x] 9.5 Mantener la estética existente y el aviso de inicio de sesión previo a confirmar; verificar todos los estados de compra en navegador.
-- [x] 9.6 Actualizar documentación del flujo frontend y lista de aceptación manual; verificar rutas de detalle, compra e historial.
-10. Inicio de demostración en PowerShell
-- [x] 10.1 Crear un comando PowerShell para cargar .env.test sin imprimir secretos, comprobar puertos 8000/8002/8003/5500 y arrancar los cuatro servidores; verificar rechazo previo si un puerto está ocupado.
-- [x] 10.2 Verificar health checks HTTP de Gateway, Catálogo, Ventas y frontend y detener únicamente procesos iniciados por el script; probar inicio, estado, fallo y detención.
-- [x] 10.3 Documentar comandos de inicio/detención y troubleshooting; comprobar que las instrucciones funcionan desde la raíz del proyecto y no usan bases actuales.
-11. Validación segura y aceptación final
-- [x] 11.1 Confirmar que las pruebas de microservicios usan exclusivamente las tres bases PostgreSQL aisladas; verificar nombres de base sin imprimir credenciales ni claves.
-- [x] 11.2 Revisar pruebas heredadas del monolito y documentar cómo ejecutarlas con una base aislada que contenga su esquema; no ejecutarlas contra bases actuales.
-- [x] 11.3 Ejecutar regresión aislada, concurrencia, idempotencia, preflight de afiches, openspec validate --strict y git diff --check; registrar resultados y corregir fallos.
-- [x] 11.4 Completar y registrar pruebas funcionales manuales desde el navegador con los cuatro servidores; mantener el change sin archivar hasta verificarlas.
-12. Registro, perfiles y gestión de usuarios
-- [ ] 12.1 Verificar la asignación automática de roles según el dominio del correo electrónico.
-- [ ] 12.2 Verificar la persistencia de usuarios y roles en PostgreSQL.
-- [ ] 12.3 Validar el perfil personal y la visualización de datos reales del usuario autenticado.
-- [ ] 12.4 Verificar la gestión administrativa de usuarios y los permisos de cada rol.
-- [ ] 12.5 Actualizar las especificaciones de autenticación, documentando las limitaciones de seguridad del registro por dominio.
-13. Inventario configurable y precios diferenciados
-- [ ] 13.1 Incorporar un modelo de asiento con nombre, fila, posición, categoría y precio unitario.
-- [ ] 13.2 Permitir configurar cantidades variables de filas y asientos por fila.
-- [ ] 13.3 Permitir elegir entre precio único y precios diferenciados según ubicación.
-- [ ] 13.4 Incorporar categorías preferencial, intermedia y económica con precios configurables y colores diferenciados.
-- [ ] 13.5 Actualizar los contratos de comunicación entre Gateway, Catálogo y Ventas.
-- [ ] 13.6 Crear una nueva migración Alembic para flexibilizar las restricciones de filas y posiciones sin modificar migraciones anteriores.
-- [ ] 13.7 Verificar la persistencia de los nuevos inventarios sin alterar compras ni asientos existentes.
-- [ ] 13.8 Actualizar crear-evento.html con la configuración dinámica del inventario y la vista previa de distribución.
-- [ ] 13.9 Actualizar entradas.html para representar cualquier distribución admitida y mostrar precios, categorías y estados.
-- [ ] 13.10 Verificar compras de múltiples asientos con diferentes precios, cálculo del total, concurrencia e idempotencia.
-- [ ] 13.11 Mantener el funcionamiento de eventos de acceso general con precio único por zona.
-14. Gestión y edición de eventos
-- [ ] 14.1 Verificar la creación y publicación de eventos por organizadores y administradores.
-- [ ] 14.2 Mostrar eventos propios del organizador con información y estados reales.
-- [ ] 14.3 Habilitar la acción Ver evento para consultar eventos publicados y borradores autorizados.
-- [ ] 14.4 Habilitar Continuar edición recuperando los datos persistidos del borrador.
-- [ ] 14.5 Permitir modificar datos e inventario de borradores sin comprometer la integridad de los servicios.
-- [ ] 14.6 Permitir editar información de eventos publicados sin afectar entradas vendidas.
-- [ ] 14.7 Implementar eliminación segura de borradores con confirmación y coordinación entre Catálogo y Ventas.
-- [ ] 14.8 Verificar permisos de propiedad, gestión administrativa y rechazo de acciones no autorizadas.
-15. Carga y gestión de imágenes
-- [ ] 15.1 Reemplazar el campo URL por un selector de imágenes desde la computadora.
-- [ ] 15.2 Incorporar vista previa del afiche seleccionado.
-- [ ] 15.3 Implementar un endpoint protegido para cargar imágenes.
-- [ ] 15.4 Validar formato, contenido, tamaño y nombre seguro de los archivos.
-- [ ] 15.5 Almacenar las imágenes en una ubicación persistente gestionada por Catálogo y registrar su referencia en PostgreSQL.
-- [ ] 15.6 Incorporar una imagen predeterminada cuando el evento no tenga afiche.
-- [ ] 15.7 Verificar la visualización de imágenes nuevas y existentes conservando la estética original.
-16. Limpieza segura de datos de prueba
-- [ ] 16.1 Identificar eventos de prueba y borradores duplicados mediante sus identificadores.
-- [ ] 16.2 Verificar compras e inventarios asociados antes de eliminar eventos.
-- [ ] 16.3 Preparar respaldos de las bases involucradas antes de realizar operaciones destructivas.
-- [ ] 16.4 Eliminar únicamente eventos de prueba autorizados y sin compras asociadas, coordinando Catálogo y Ventas.
-- [ ] 16.5 Preservar eventos originales, afiches, usuarios y compras existentes.
-- [ ] 16.6 Verificar que la limpieza no afecte el funcionamiento del catálogo ni la idempotencia del seed.
-17. Verificación y cierre definitivo de Etapa I
-- [ ] 17.1 Actualizar proposal.md, design.md y las especificaciones afectadas por las nuevas decisiones.
-- [ ] 17.2 Ejecutar las nuevas migraciones primero sobre bases PostgreSQL aisladas.
-- [ ] 17.3 Ejecutar pruebas unitarias, integración, regresión, concurrencia e idempotencia.
-- [ ] 17.4 Verificar manualmente el recorrido completo de administrador, organizador y cliente.
-- [ ] 17.5 Verificar creación, edición, publicación, eliminación, carga de imágenes y compra de entradas.
-- [ ] 17.6 Comprobar que se mantienen los colores, tipografía y estilos originales.
-- [ ] 17.7 Actualizar la documentación técnica, CONTRIBUTE.md y la bitácora de desarrollo.
-- [ ] 17.8 Contrastar los resultados con los requerimientos originales de la Etapa I.
-- [ ] 17.9 Ejecutar openspec validate --strict y git diff --check.
-- [ ] 17.10 Archivar el change únicamente después de verificar todas las tareas requeridas.
+# Tasks
+
+## 1. Registro y autenticación
+
+- [x] 1.1 Incorporar validaciones de nombre, correo electrónico y contraseña.
+- [x] 1.2 Incorporar confirmación de contraseña y validar su coincidencia.
+- [x] 1.3 Normalizar los correos electrónicos y evitar registros duplicados.
+- [x] 1.4 Utilizar bcrypt para almacenar contraseñas y asignar roles según el dominio del correo electrónico.
+- [x] 1.5 Incorporar mensajes de error para cuentas duplicadas y acceso a la recuperación de contraseña.
+- [x] 1.6 Incorporar recuperación de contraseña mediante tokens temporales y de un solo uso.
+- [x] 1.7 Implementar autenticación mediante JWT, vencimiento de sesiones y cierre de sesión.
+
+## 2. Integración del frontend
+
+- [x] 2.1 Conectar el formulario de acceso y registro con el backend mediante fetch.
+- [x] 2.2 Integrar el catálogo con GET /eventos y mostrar información real.
+- [x] 2.3 Implementar filtros por nombre, ciudad, categoría y fecha.
+- [x] 2.4 Generar vistas de detalle utilizando el identificador del evento.
+- [x] 2.5 Mantener los estilos, colores y tipografía originales.
+
+## 3. Catálogo y eventos
+
+- [x] 3.1 Incorporar ciudad, categoría, precio, imagen, capacidad y modalidad a los eventos.
+- [x] 3.2 Preparar migraciones para incorporar los nuevos datos de los eventos.
+- [x] 3.3 Exponer la información de eventos mediante Catálogo y Gateway.
+- [x] 3.4 Incorporar la asociación de imágenes a los eventos.
+- [x] 3.5 Crear un seed inicial de 15 eventos de demostración.
+- [x] 3.6 Incorporar precios de referencia entre $150 y $500.
+- [x] 3.7 Implementar un seed idempotente que no duplique ni elimine registros existentes.
+- [x] 3.8 Incorporar afiches originales relacionados con los eventos.
+
+## 4. Inventario y compras
+
+- [x] 4.1 Exponer la consulta de asientos, zonas y disponibilidad por evento.
+- [x] 4.2 Incorporar un mapa dinámico de asientos y bloquear los ocupados.
+- [x] 4.3 Calcular el importe de la compra utilizando los precios del backend.
+- [x] 4.4 Confirmar las compras mediante POST /compras y controlar la idempotencia.
+- [x] 4.5 Implementar controles de concurrencia para evitar la doble venta.
+- [x] 4.6 Mostrar eventos agotados y controlar la disponibilidad insuficiente.
+- [x] 4.7 Incorporar la consulta de compras del usuario autenticado.
+- [x] 4.8 Integrar el historial de compras en el frontend.
+
+## 5. Pruebas y seguridad
+
+- [x] 5.1 Incorporar pruebas de registro, validaciones y cuentas duplicadas.
+- [x] 5.2 Incorporar pruebas de recuperación de contraseña.
+- [x] 5.3 Incorporar pruebas de autenticación JWT y permisos por rol.
+- [x] 5.4 Incorporar pruebas de filtros, detalle de eventos y disponibilidad.
+- [x] 5.5 Incorporar pruebas de inventario, compras e historial.
+- [x] 5.6 Configurar bases de datos aisladas para ejecutar las pruebas.
+- [x] 5.7 Ejecutar pruebas de concurrencia e idempotencia.
+- [x] 5.8 Actualizar la documentación de las APIs y las pantallas del frontend.
+
+## 6. Registro, sesiones y permisos por rol
+
+- [x] 6.1 Mostrar mensajes de validación comprensibles y evitar errores como [object Object].
+- [x] 6.2 Mostrar el mensaje de registro exitoso y limpiar los campos del formulario.
+- [x] 6.3 Aplicar permisos según el rol y evitar que el usuario envíe arbitrariamente un rol desde el formulario. La asignación se realiza en el backend según el dominio del correo, como decisión del prototipo académico.
+- [x] 6.4 Adaptar la navegación, identidad visible y cierre de sesión según el rol.
+- [x] 6.5 Incorporar endpoints protegidos para la gestión administrativa de usuarios y eventos.
+- [x] 6.6 Documentar la autenticación y los permisos de los usuarios.
+
+## 7. Catálogo, filtros y eventos de demostración
+
+- [x] 7.1 Unificar las categorías Música y Música en vivo en los filtros, conservando las etiquetas originales.
+- [x] 7.2 Incorporar 20 eventos adicionales con sus correspondientes afiches, nombres, ciudades, categorías, fechas y precios.
+- [x] 7.3 Configurar horarios, lugares, modalidades e inventarios de los eventos.
+- [x] 7.4 Implementar un seed idempotente para los 35 eventos de demostración y sus inventarios.
+- [x] 7.5 Completar el catálogo dinámico y la visualización de eventos publicados y agotados.
+- [x] 7.6 Documentar los datos de demostración y la ejecución segura del seed.
+
+## 8. Precios, inventario y compras atómicas en Ventas
+
+- [x] 8.1 Revisar la estructura de la base de datos y preparar una migración para incorporar filas, precios y operaciones agrupadas.
+- [x] 8.2 Aplicar inicialmente la migración 0002 en la base aislada de Ventas y verificar las restricciones y datos históricos.
+- [x] 8.3 Almacenar los precios de referencia de $500, $390 y $150 y los precios de las zonas generales.
+- [x] 8.4 Implementar compras de múltiples asientos y cantidades de acceso general mediante transacciones.
+- [x] 8.5 Implementar idempotencia mediante cliente_id y operation_id, verificando solicitudes repetidas y conflictivas.
+- [x] 8.6 Conservar los precios históricos y evitar recalcular compras anteriores.
+- [x] 8.7 Actualizar la documentación de las APIs, migraciones y compras.
+
+## 9. Interfaz de selección, compra e historial
+
+- [x] 9.1 Implementar inicialmente una distribución de tres filas de ocho asientos y una leyenda de precios y estados, posteriormente ampliada a distribuciones configurables.
+- [x] 9.2 Permitir seleccionar múltiples asientos y calcular el importe total.
+- [x] 9.3 Incorporar un selector de cantidad para entradas de acceso general.
+- [x] 9.4 Mostrar la confirmación de compra y el historial privado del cliente.
+- [x] 9.5 Mantener la estética original y solicitar autenticación antes de confirmar una compra.
+- [x] 9.6 Actualizar la documentación del recorrido de compra.
+
+## 10. Inicio de demostración en PowerShell
+
+- [x] 10.1 Preparar un comando PowerShell para iniciar los cuatro servidores utilizando .env.test y verificar los puertos.
+- [x] 10.2 Incorporar controles de funcionamiento de los servicios y detención de los procesos iniciados.
+- [x] 10.3 Documentar los comandos de inicio, detención y resolución de problemas.
+
+## 11. Validación segura y aceptación
+
+- [x] 11.1 Verificar que las pruebas de microservicios utilicen las tres bases PostgreSQL aisladas.
+- [x] 11.2 Identificar las pruebas heredadas del monolito que requieren una base de datos independiente.
+- [x] 11.3 Ejecutar las verificaciones y pruebas de regresión correspondientes a las correcciones iniciales.
+- [x] 11.4 Realizar las pruebas funcionales iniciales desde el navegador utilizando los cuatro servidores.
+
+## 12. Registro, perfiles y gestión de usuarios
+
+- [x] 12.1 Verificar la asignación automática de roles según el dominio del correo electrónico.
+- [x] 12.2 Verificar la persistencia de usuarios y roles en PostgreSQL.
+- [ ] 12.3 Completar la verificación manual del perfil personal y la visualización de los datos del usuario autenticado.
+- [ ] 12.4 Completar la verificación de la gestión administrativa de usuarios y los permisos de cada rol.
+- [ ] 12.5 Actualizar las especificaciones de autenticación y documentar las limitaciones de seguridad del registro por dominio.
+
+## 13. Inventario configurable y precios diferenciados
+
+- [x] 13.1 Incorporar un modelo de asiento con nombre, fila, posición, categoría y precio unitario.
+- [x] 13.2 Permitir configurar diferentes cantidades de filas y asientos por fila.
+- [x] 13.3 Permitir elegir entre precio único y precios diferenciados.
+- [x] 13.4 Incorporar las categorías preferencial, intermedia y económica con colores y precios configurables.
+- [x] 13.5 Actualizar los contratos de comunicación entre Gateway, Catálogo y Ventas.
+- [x] 13.6 Crear la migración Alembic 0003 para flexibilizar las restricciones de filas y posiciones.
+- [ ] 13.7 Completar la verificación de preservación de compras e inventarios históricos después de las migraciones.
+- [x] 13.8 Actualizar crear-evento.html con la configuración dinámica y vista previa de los asientos.
+- [x] 13.9 Actualizar entradas.html para representar dinámicamente filas, posiciones, categorías, precios y estados.
+- [ ] 13.10 Completar la verificación específica de compras de múltiples asientos con precios diferentes, concurrencia e idempotencia sobre el nuevo inventario configurable.
+- [x] 13.11 Mantener el funcionamiento de los eventos de acceso general con precio único por zona.
+
+## 14. Gestión y edición de eventos
+
+- [x] 14.1 Verificar la creación y publicación de eventos por organizadores y administradores.
+- [x] 14.2 Mostrar los eventos propios del organizador con información y estados reales.
+- [ ] 14.3 Completar la verificación de la consulta de eventos publicados y borradores autorizados.
+- [x] 14.4 Incorporar la edición de borradores recuperando los datos persistidos del evento.
+- [ ] 14.5 Completar la modificación y verificación del inventario de borradores sin afectar la integridad de los servicios.
+- [ ] 14.6 Garantizar que solamente puedan editarse eventos en estado borrador, tanto desde el frontend como desde las APIs.
+- [ ] 14.7 Restringir la eliminación de eventos exclusivamente al administrador, con confirmación, ausencia de compras asociadas y coordinación entre Catálogo y Ventas.
+- [ ] 14.8 Completar las pruebas de permisos, propiedad de eventos y rechazo de operaciones no autorizadas.
+
+## 15. Carga y gestión de imágenes
+
+- [x] 15.1 Reemplazar el campo URL por un selector de imágenes desde la computadora.
+- [x] 15.2 Incorporar una vista previa del afiche seleccionado.
+- [x] 15.3 Implementar un endpoint protegido para cargar imágenes.
+- [ ] 15.4 Completar las pruebas específicas de formato, contenido, tamaño y nombres seguros de los archivos.
+- [ ] 15.5 Verificar que las imágenes almacenadas por Catálogo y sus referencias en PostgreSQL permanezcan disponibles después de reiniciar los servicios.
+- [ ] 15.6 Verificar el funcionamiento de la imagen predeterminada cuando no se seleccione un afiche.
+- [x] 15.7 Verificar la visualización de imágenes nuevas y existentes conservando la estética original.
+
+## 16. Limpieza segura de datos de prueba
+
+- [x] 16.1 Identificar los eventos sintéticos de prueba mediante sus identificadores.
+- [x] 16.2 Verificar las compras y los inventarios asociados antes de realizar la limpieza.
+- [x] 16.3 Realizar respaldos de las bases Gateway, Catálogo y Ventas y verificar su legibilidad.
+- [x] 16.4 Realizar una limpieza excepcional y autorizada de 25 eventos de prueba, 31 compras sintéticas, 31 operaciones de compra, 25 asientos y 10 zonas de inventario.
+- [ ] 16.5 Completar la verificación de preservación de eventos originales, afiches, usuarios válidos y compras no relacionadas con las pruebas.
+- [ ] 16.6 Verificar nuevamente el funcionamiento del catálogo y la idempotencia del seed después de la limpieza.
+- [x] 16.7 Identificar y eliminar 166 usuarios de prueba autorizados, verificando previamente que no tengan eventos ni compras asociados.
+- [x] 16.8 Incorporar tests/conftest.py para controlar las conexiones a las bases de datos antes de ejecutar pytest.
+- [x] 16.9 Verificar que después de ejecutar las pruebas no vuelvan a aparecer los usuarios y eventos de prueba identificados durante la limpieza.
+
+## 17. Verificación y cierre definitivo de Etapa I
+
+- [ ] 17.1 Actualizar proposal.md, design.md y las especificaciones según las decisiones tomadas durante el desarrollo.
+- [x] 17.2 Ejecutar la migración 0003 primero en la base PostgreSQL aislada y posteriormente en la base utilizada por la aplicación, con autorización y respaldo.
+- [x] 17.3 Ejecutar pruebas unitarias, integración, regresión, concurrencia e idempotencia. Último resultado local: 156 pruebas aprobadas, 0 fallidas, 7 omitidas y 1 advertencia.
+- [ ] 17.4 Completar la aceptación manual del recorrido de administrador, organizador y cliente.
+- [ ] 17.5 Completar la verificación de creación, edición, publicación, eliminación, carga de imágenes y compra de entradas.
+- [x] 17.6 Mantener los colores, tipografía y estilos originales de la aplicación.
+- [ ] 17.7 Completar README.md, CONTRIBUTE.md y la bitácora de desarrollo.
+- [ ] 17.8 Comparar las funcionalidades implementadas con los requerimientos originales de la Etapa I.
+- [ ] 17.9 Ejecutar openspec validate --strict y git diff --check sobre las correcciones finales.
+- [ ] 17.10 Archivar el change únicamente después de completar y verificar las tareas requeridas.
 - [ ] 17.11 Realizar commit y push de las correcciones finales a GitHub.
-Workflow follow-up
-- No ejecutar migraciones ni importadores sobre las bases actuales sin autorización expresa.
-- No archivar ni cerrar la change hasta que las pruebas requeridas estén verificadas.
-- Revisar los cambios con el responsable antes de aplicar migraciones o seed.
+- [ ] 17.12 Verificar la compatibilidad de tests/conftest.py con GitHub Actions y la ejecución de integración continua.
+
+## Workflow follow-up
+
+- Mantener las pruebas automatizadas separadas de las bases utilizadas por la aplicación.
+- Utilizar .env.test para configurar las conexiones de pruebas.
+- No ejecutar migraciones, seeds ni operaciones destructivas sobre las bases actuales sin autorización.
+- Realizar respaldos antes de modificar o eliminar información existente.
+- No incluir contraseñas, tokens, archivos de configuración privados ni respaldos en GitHub.
+- Mantener actualizados los documentos de OpenSpec.
+- Registrar las decisiones técnicas y los resultados de las pruebas.
+- No archivar el change hasta completar las verificaciones correspondientes.
+
+## Resultados de la última ejecución de pruebas
+
+- Pruebas aprobadas: 156.
+- Pruebas fallidas: 0.
+- Pruebas omitidas: 7.
+- Advertencias: 1.
+
+Las pruebas omitidas corresponden a pruebas heredadas del monolito que requieren una base de datos aislada adicional.
+
+La advertencia corresponde a una dependencia de las herramientas de testing.
+
+## Bases de datos utilizadas para pruebas
+
+- ticketera_gateway_test
+- ticketera_catalogo_test
+- ticketera_ventas_test
+
+Se incorporó tests/conftest.py para verificar las conexiones y evitar que las pruebas automatizadas utilicen las bases de datos de funcionamiento de la aplicación.
+
+## Estado de la Etapa I
+
+Las funcionalidades principales del Core se encuentran implementadas.
+
+El cierre definitivo queda sujeto a completar las verificaciones pendientes, actualizar las especificaciones de OpenSpec y registrar los cambios finales en GitHub.

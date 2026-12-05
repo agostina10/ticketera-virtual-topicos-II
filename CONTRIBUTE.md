@@ -2,69 +2,185 @@
 
 ## 1. Metodología de desarrollo
 
-El proyecto se desarrollará mediante un enfoque incremental, utilizando OpenSpec para gestionar los cambios a partir de especificaciones.
+Para el desarrollo de este proyecto decidí trabajar de manera incremental, dividiendo el trabajo en diferentes etapas.
 
-Cada etapa del trabajo práctico se gestionará como un change, siguiendo el flujo:
+Utilicé OpenSpec como herramienta para organizar los requerimientos, definir las funcionalidades y llevar un seguimiento de las tareas realizadas y pendientes.
 
-Proposal → Specs → Design → Tasks → Implement → Archive.
+Cada etapa del proyecto se gestiona como un change, siguiendo el siguiente flujo:
+
+**Proposal → Specs → Design → Tasks → Implement → Archive.**
+
+- **Proposal:** se define qué se quiere realizar y cuál es el objetivo del cambio.
+- **Specs:** se especifican los requerimientos y el comportamiento esperado del sistema.
+- **Design:** se toman las decisiones relacionadas con el diseño y la implementación.
+- **Tasks:** se organizan las tareas necesarias para realizar el cambio.
+- **Implement:** se lleva a cabo el desarrollo de las funcionalidades.
+- **Archive:** una vez finalizado y verificado el cambio, se archiva.
+
+Durante el desarrollo también utilicé GitHub Copilot como herramienta de asistencia para la implementación del código, tomando como referencia las especificaciones y las tareas definidas en OpenSpec.
+
+A medida que fueron surgiendo nuevas necesidades, se actualizaron las especificaciones y se incorporaron nuevas tareas.
 
 ## 2. Control de versiones
 
-Se utilizará Git para el control de versiones y GitHub como repositorio remoto.
+Para el control de versiones utilicé Git y GitHub.
 
-La rama `main` contendrá las versiones integradas del proyecto.
+Git permite llevar un registro de los cambios realizados en el código, mientras que GitHub permite almacenar el proyecto en un repositorio remoto.
 
-Para desarrollar nuevas funcionalidades se utilizarán ramas independientes (*feature branches*).
+La rama `main` está destinada a contener las versiones integradas del proyecto.
 
-El procedimiento será:
+Para desarrollar las funcionalidades se utilizan ramas independientes, conocidas como feature branches. Esto permite trabajar sobre diferentes cambios sin modificar directamente la rama principal.
 
-1. Crear una rama a partir de `main`.
-2. Realizar los cambios correspondientes.
-3. Ejecutar las pruebas.
-4. Registrar los cambios mediante commits.
-5. Crear un Pull Request en GitHub.
-6. Revisar los cambios e integrarlos a `main`.
+El procedimiento de trabajo es el siguiente:
 
-## 3. Pruebas
+1. Crear una rama de desarrollo a partir de `main`.
+2. Revisar las especificaciones y las tareas de OpenSpec.
+3. Implementar las funcionalidades correspondientes.
+4. Realizar las pruebas necesarias.
+5. Corregir los errores encontrados.
+6. Registrar los cambios mediante commits.
+7. Subir los cambios al repositorio de GitHub.
+8. Crear un Pull Request.
+9. Revisar los resultados antes de integrar los cambios a la rama principal.
 
-Se implementarán pruebas unitarias para verificar el funcionamiento de los componentes del sistema.
+Para el desarrollo de la primera etapa se utilizó la rama:
 
-Se utilizará `pytest` como herramienta de pruebas para Python.
+`feature/etapa-1-core`
 
-Las pruebas contemplarán las funcionalidades desarrolladas en cada etapa, especialmente las reglas de negocio relacionadas con la compra de entradas y la prevención de ventas duplicadas.
+### Comandos de Git utilizados
 
-Antes de abrir un Pull Request:
+| Comando | Función |
+|---|---|
+| `git status` | Consultar el estado de los archivos. |
+| `git branch` | Consultar las ramas del proyecto. |
+| `git diff` | Visualizar las modificaciones realizadas. |
+| `git add -A` | Preparar los cambios para registrarlos. |
+| `git commit -m "mensaje"` | Registrar los cambios realizados. |
+| `git push` | Subir los cambios al repositorio remoto. |
+| `git pull` | Obtener las actualizaciones del repositorio remoto. |
 
-1. Revisar la especificación y las tareas del change OpenSpec relacionado.
-2. Ejecutar las pruebas focalizadas del cambio y, cuando corresponda, la suite completa desde `backend`.
-3. Ejecutar pruebas que escriben en PostgreSQL únicamente contra bases de prueba aisladas; algunas dejan filas sintéticas persistentes. No apuntarlas a las bases utilizadas por la aplicación.
-4. Informar el comando y los resultados, distinguiendo pruebas PostgreSQL de SQLite en memoria y de dobles.
+Los mensajes de los commits deben ser claros y representar los cambios realizados.
 
-La configuración local, los comandos de pruebas, la ejecución de los servicios y el estado de las verificaciones PostgreSQL están detallados en [README.md](./README.md) y en el reporte [baseline.md](./openspec/changes/migracion-postgresql-servicios-core/baseline.md).
+## 3. Pruebas del sistema
 
-No ejecutar `alembic upgrade`, importadores con `--apply` ni operaciones de escritura sobre bases compartidas o existentes como parte de una prueba rutinaria. Verificar primero el destino; las migraciones limpias locales requieren bases temporales aisladas provisionadas para ese fin. GitHub Actions provisiona sus propias bases efímeras.
+Durante el desarrollo se realizan pruebas para comprobar que las funcionalidades del sistema funcionen correctamente.
+
+Para las pruebas automatizadas se utiliza pytest, una herramienta que permite ejecutar pruebas sobre el código desarrollado en Python.
+
+También se realizan pruebas manuales utilizando Swagger y las pantallas de la ticketera.
+
+Las pruebas se enfocan principalmente en:
+
+- Registro e inicio de sesión.
+- Autenticación y permisos de los usuarios.
+- Creación y publicación de eventos.
+- Compra de entradas numeradas y no numeradas.
+- Disponibilidad de entradas.
+- Prevención de la doble venta.
+- Control de concurrencia.
+- Idempotencia.
+- Comunicación entre los microservicios.
+
+Cada vez que se modifica una funcionalidad, se realizan las pruebas correspondientes para verificar que los cambios no afecten otras partes del sistema.
+
+### Ejecución de las pruebas
+
+Para ejecutar las pruebas automatizadas, desde la carpeta `backend`, se utiliza el siguiente comando:
+
+```powershell
+python -m pytest -q -rs
+```
+
+Los resultados permiten conocer la cantidad de pruebas aprobadas, fallidas y omitidas.
+
+Si alguna prueba falla, se revisa el motivo del error, se realiza la corrección correspondiente y se vuelve a ejecutar.
+
+### Bases de datos de pruebas
+
+Para evitar que las pruebas modifiquen los datos utilizados por la aplicación, se decidió trabajar con bases de datos independientes.
+
+Las bases de pruebas son:
+
+- `ticketera_gateway_test`
+- `ticketera_catalogo_test`
+- `ticketera_ventas_test`
+
+Durante el desarrollo se detectó que algunas pruebas habían generado registros en las bases principales. Para solucionar este problema se realizaron respaldos, se eliminaron los datos de prueba identificados y se incorporó una configuración específica para las pruebas.
+
+El archivo `tests/conftest.py` permite cargar y validar las conexiones definidas en `.env.test` antes de ejecutar pytest.
+
+De esta manera, se busca mantener separados los datos de funcionamiento de la ticketera y los datos utilizados durante las pruebas.
+
+No se deben ejecutar pruebas que modifiquen información sobre las bases principales de la aplicación.
+
+Antes de realizar migraciones o modificaciones importantes en las bases de datos, se debe verificar la conexión y realizar un respaldo cuando corresponda.
 
 ## 4. Integración continua (CI)
 
-GitHub Actions ejecuta automáticamente la suite del backend mediante `.github/workflows/backend.yml` en cada push y Pull Request.
+Para la integración continua se utiliza GitHub Actions.
 
-Cada job crea un PostgreSQL efímero, provisiona bases vacías independientes para Core, Gateway, Catálogo y Ventas, e instala las dependencias de `backend/requirements.txt`. Después ejecuta `upgrade head` con las cuatro configuraciones Alembic y corre `pytest` en Core. El resultado exitoso del job es la evidencia requerida para marcar verificadas las migraciones desde bases vacías. No reutiliza ni altera bases locales o compartidas.
+Esta herramienta permite automatizar la ejecución de las pruebas cuando se realizan cambios en el repositorio.
 
-Antes de abrir un Pull Request, revisar el resultado del job y resolver fallos de pruebas o de migración.
+La configuración se encuentra en el archivo:
 
-## 5. Documentación
+`.github/workflows/backend.yml`
 
-La documentación del proyecto se mantendrá actualizada durante el desarrollo.
+El proceso está preparado para:
 
-Se utilizará OpenSpec para registrar las especificaciones, diseños, tareas y cambios archivados.
+1. Configurar el entorno de trabajo.
+2. Instalar las dependencias del proyecto.
+3. Crear bases de datos PostgreSQL temporales.
+4. Ejecutar las migraciones correspondientes.
+5. Ejecutar las pruebas automatizadas.
+6. Informar los resultados obtenidos.
 
-También se mantendrá una bitácora de documentación para registrar las decisiones y los avances del proyecto.
+Las bases de datos utilizadas por GitHub Actions son independientes de las bases locales y se descartan cuando finaliza la ejecución.
 
-Al actualizar un change:
+Si alguna prueba o migración falla, se debe revisar el error y realizar las correcciones necesarias antes de integrar los cambios a la rama principal.
 
-- Conservar la trazabilidad entre propuesta, especificaciones, diseño y tareas; registrar las decisiones nuevas sin borrar el contexto anterior.
-- Reutilizar migraciones y configuraciones existentes; no repetir una operación de datos ya ejecutada.
-- En Etapa I no importar historia desde SQLite o `ticketera_db`, ni ejecutar los importadores existentes ni un cutover histórico. Conservar los respaldos y las bases PostgreSQL actuales.
-- Marcar una tarea como completada solamente después de verificar la evidencia correspondiente. Documentar explícitamente los bloqueos y dejar la tarea pendiente cuando falte la verificación.
-- No incluir contraseñas, tokens, datos personales ni valores reales en `.env.example`, documentación, capturas o registros.
-- No archivar un change ni realizar commits o pushes hasta que el responsable lo solicite.
+## 5. Documentación del proyecto
+
+La documentación se mantiene actualizada a medida que avanza el desarrollo.
+
+Para esto se utilizan diferentes archivos y herramientas:
+
+- **README.md:** contiene la descripción general del proyecto, las funcionalidades, las tecnologías utilizadas y los pasos para ejecutar la aplicación.
+- **CONTRIBUTE.md:** explica la metodología y el flujo de trabajo utilizado durante el desarrollo.
+- **OpenSpec:** permite documentar los requerimientos, las decisiones de diseño y las tareas.
+- **Bitácora:** permite registrar los avances, las decisiones tomadas, los problemas encontrados y las soluciones implementadas.
+- **Swagger:** permite consultar y probar los endpoints de las APIs.
+
+Cuando se incorpora una nueva funcionalidad o se modifica una existente, también se debe revisar y actualizar la documentación correspondiente.
+
+Las tareas de OpenSpec se marcan como completadas solamente después de comprobar que fueron implementadas y verificadas.
+
+Si una tarea no puede finalizarse, se deja pendiente y se registra el motivo.
+
+Una vez completado y verificado un change, se procede a su archivo en OpenSpec.
+
+## 6. Buenas prácticas de desarrollo
+
+Durante el desarrollo del proyecto se tienen en cuenta las siguientes prácticas:
+
+- Mantener el código organizado.
+- Separar las responsabilidades de cada microservicio.
+- Utilizar nombres claros para los archivos, funciones y variables.
+- Revisar las especificaciones antes de implementar cambios.
+- Realizar pruebas antes de dar por finalizada una funcionalidad.
+- Mantener actualizada la documentación.
+- Realizar respaldos antes de modificar información importante.
+- No subir contraseñas, tokens ni claves privadas al repositorio.
+- No compartir los archivos `.env` con las credenciales reales.
+- Utilizar bases de datos independientes para las pruebas.
+- No ejecutar importaciones de datos históricos que estén fuera del alcance definido para la Etapa I.
+- No eliminar información sin verificar previamente sus relaciones con otros datos del sistema.
+
+## 7. Flujo de trabajo general
+
+El flujo de trabajo utilizado durante el desarrollo de la Ticketera Virtual se puede resumir de la siguiente manera:
+
+**Analizar el requerimiento → Actualizar OpenSpec → Implementar → Realizar pruebas → Corregir errores → Documentar → Registrar los cambios en Git → Subir a GitHub.**
+
+Este procedimiento permite llevar un seguimiento del proyecto, mantener un orden durante el desarrollo y verificar que las funcionalidades implementadas coincidan con los requerimientos.
+
+Aunque el trabajo se realiza de manera individual, decidí utilizar esta metodología para mantener una organización similar a la que se utiliza en proyectos de desarrollo de software donde participan diferentes integrantes de un equipo.

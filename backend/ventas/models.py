@@ -46,11 +46,11 @@ class Asiento(Base):
             name="ck_asientos_estado"
         ),
         CheckConstraint(
-            "fila IS NULL OR fila IN ('A', 'B', 'C')",
+            "fila IS NULL OR length(trim(fila)) > 0",
             name="ck_asientos_fila"
         ),
         CheckConstraint(
-            "posicion IS NULL OR posicion BETWEEN 1 AND 8",
+            "posicion IS NULL OR posicion > 0",
             name="ck_asientos_posicion"
         ),
         CheckConstraint(

@@ -491,3 +491,19 @@ def test_fallos_de_catalogo_en_creacion_son_explicitos(
 
     assert respuesta.status_code == status_code
     assert "servicio interno" in respuesta.json()["detail"]
+
+
+def test_gateway_reenvia_asientos_configurables(gateway, monkeypatch):
+    client, module = gateway
+    solicitudes = instalar_cliente_http(monkeypatch, module, [FakeResponse(201, {"id": 71, "nombre": "Concierto", "estado": "borrador", "mensaje": "Evento creado correctamente"}), FakeResponse(201, {"evento_id": 71})])
+    detalles = [{"nombre": "T10", "fila": "T", "posicion": 10, "categoria": "economica", "precio_unitario": 150}]
+    body = {**cuerpo_evento(False), "capacidad": 1, "asientos_detallados": detalles}
+    r = client.post("/eventos", headers={"Authorization": f"Bearer {crear_token()}"}, json=body)
+    assert r.status_code == 201, r.text
+    assert len(solicitudes) == 2
+    assert "asientos_detallados" not in solicitudes[0]["json"]
+    assert solicitudes[1]["url"] == "http://ventas.test/interno/eventos/71/inventario"
+    enviados = solicitudes[1]["json"]["asientos_detallados"]
+    assert len(enviados) == 1
+    assert {k: enviados[0][k] for k in ("nombre", "fila", "posicion", "categoria")} == {k: detalles[0][k] for k in ("nombre", "fila", "posicion", "categoria")}
+    assert float(enviados[0]["precio_unitario"]) == 150

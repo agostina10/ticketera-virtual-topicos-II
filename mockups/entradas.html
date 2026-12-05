@@ -6,6 +6,20 @@
   <title>Seleccionar entradas | Ticketera</title>
   <link rel="stylesheet" href="styles.css">
   <script src="auth-ui.js" defer></script>
+  <style>
+    .seat-map {overflow-x:auto; max-width:100%;}
+    .seat-map .seat-row {min-width:max-content;}
+    .seat-map .seat-row-buttons {display:flex; flex-wrap:nowrap; gap:6px;}
+    .seat-map .seat {flex:none; min-width:42px; width:auto; padding:0 6px;}
+    .seat-map .seat.cat-preferencial:not(.selected):not(.unavailable), .category-swatch.cat-preferencial {background:#a7d7b0;color:#17212b;}
+    .seat-map .seat.cat-intermedia:not(.selected):not(.unavailable), .category-swatch.cat-intermedia {background:#f1d38a;color:#17212b;}
+    .seat-map .seat.cat-economica:not(.selected):not(.unavailable), .category-swatch.cat-economica {background:#a9c9eb;color:#17212b;}
+    .seat-map .seat.cat-unica:not(.selected):not(.unavailable), .category-swatch.cat-unica {background:#d5dbe2;color:#17212b;}
+    .category-swatch {display:inline-block;width:16px;height:16px;border-radius:4px;vertical-align:middle;margin-right:5px;}
+    .seat-map .seat.selected {outline:2px solid currentColor;outline-offset:2px;}
+    .seat-map .seat.unavailable {opacity:.65;}
+    .seat-map .seat.sin-precio {border-style:dashed;}
+  </style>
 </head>
 <body>
   <header class="site-header">
@@ -35,7 +49,8 @@
     const moneda = valor => new Intl.NumberFormat("es-AR", {
       style: "currency",
       currency: "ARS",
-      maximumFractionDigits: 0
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2
     }).format(valor);
 
     const escapar = valor => String(valor).replace(/[&<>"']/g, caracter => ({
@@ -47,6 +62,7 @@
     })[caracter]);
 
     function resumen() {
+      if (!document.getElementById("summary-type")) return;
       const esNumerada = seleccion?.tipo === "numerada";
       const cantidad = esNumerada
         ? seleccion.asientos.length
@@ -145,7 +161,8 @@
         if (!respuesta.ok) {
           const detalle = datos.detail || "No se pudo confirmar la compra.";
           await cargar();
-          document.getElementById("compra-error").textContent = detalle;
+          const errorPanel = document.getElementById("compra-error");
+          if (errorPanel) errorPanel.textContent = typeof detalle === "string" ? detalle : "No se pudo confirmar la compra.";
           return;
         }
         location.href = `confirmacion.html?operation=${encodeURIComponent(datos.compra.operation_id)}`;
@@ -179,63 +196,46 @@
           throw new Error("Ventas devolvió un inventario inválido.");
         }
 
-        const filas = [
-          {id: "A", categoria: "Preferencial"},
-          {id: "B", categoria: "Intermedia"},
-          {id: "C", categoria: "Económica"}
-        ];
+        const categorias = {preferencial:"Preferencial", intermedia:"Intermedia", economica:"Económica", unica:"Precio único"};
+        const categoria = asiento => {
+          const clave = String(asiento.categoria ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+          return Object.hasOwn(categorias, clave) ? clave : "unica";
+        };
+        const tieneUbicacion = asiento => typeof asiento.fila === "string" && asiento.fila.trim() && Number.isInteger(asiento.posicion) && asiento.posicion > 0;
+        const tienePrecio = asiento => Number.isFinite(asiento.precio_unitario) && asiento.precio_unitario > 0;
+        const grupos = new Map();
+        for (const asiento of inventario.asientos.filter(tieneUbicacion)) {
+          if (!grupos.has(asiento.fila)) grupos.set(asiento.fila, []);
+          grupos.get(asiento.fila).push(asiento);
+        }
+        const ordenFila = fila => /^[A-Z]+$/.test(fila) ? [...fila].reduce((n,c)=>n*26+c.charCodeAt(0)-64,0) : null;
+        const filas = [...grupos.keys()].sort((a,b) => {
+          const x=ordenFila(a), y=ordenFila(b);
+          return x!==null && y!==null ? x-y : a.localeCompare(b,"es",{numeric:true});
+        });
+        const presentes = new Set();
         const seats = filas.map(fila => {
-          const asientosFila = inventario.asientos
-            .filter(asiento => asiento.fila === fila.id)
-            .sort((a, b) => a.posicion - b.posicion);
-          if (!asientosFila.length) return "";
-          const precio = asientosFila.find(asiento =>
-            Number.isFinite(asiento.precio_unitario)
-          )?.precio_unitario;
-          const precioFila = precio === undefined
-            ? "Precio no disponible"
-            : moneda(precio);
+          const asientosFila = grupos.get(fila).sort((a,b)=>a.posicion-b.posicion);
+          const precios = [...new Set(asientosFila.filter(tienePrecio).map(a=>a.precio_unitario))].sort((a,b)=>a-b);
+          const precioFila = !precios.length ? "Precio no disponible" : precios.length===1 ? moneda(precios[0]) : `${moneda(precios[0])} – ${moneda(precios.at(-1))}`;
+          const nombres = [...new Set(asientosFila.map(a=>categorias[categoria(a)]))].join(" / ");
           const botones = asientosFila.map(asiento => {
-            const disponible = asiento.estado === "disponible"
-              && Number.isFinite(asiento.precio_unitario)
-              && asiento.precio_unitario > 0;
-            const titulo = asiento.estado !== "disponible"
-              ? "Asiento ocupado"
-              : !Number.isFinite(asiento.precio_unitario)
-                || asiento.precio_unitario <= 0
-                ? "Precio no asignado"
-                : `${fila.categoria}, ${moneda(asiento.precio_unitario)}`;
-            return `
-              <button type="button"
-                class="seat ${disponible ? "" : "unavailable"}"
-                ${disponible ? "" : "disabled"}
-                aria-pressed="false"
-                aria-label="Fila ${fila.id}, asiento ${asiento.posicion}, ${titulo}"
-                title="${escapar(titulo)}"
-                data-seat-id="${asiento.id}"
-                data-seat-label="${fila.id}${asiento.posicion}"
-                data-seat-price="${asiento.precio_unitario ?? ""}">
-                ${fila.id}${asiento.posicion}
-              </button>
-            `;
+            const clave = categoria(asiento);
+            presentes.add(clave);
+            const disponible = asiento.estado === "disponible" && tienePrecio(asiento);
+            const titulo = asiento.estado !== "disponible" ? "Asiento ocupado" : !tienePrecio(asiento) ? "Precio no asignado" : `${categorias[clave]}, ${moneda(asiento.precio_unitario)}`;
+            const etiqueta = `${fila}${asiento.posicion}`;
+            return `<button type="button" class="seat cat-${clave} ${disponible ? "" : "unavailable"} ${!tienePrecio(asiento) ? "sin-precio" : ""}"
+                ${disponible ? "" : "disabled"} aria-pressed="false"
+                aria-label="${escapar(`Fila ${fila}, asiento ${asiento.posicion}, ${titulo}`)}"
+                title="${escapar(titulo)}" data-seat-id="${escapar(asiento.id)}"
+                data-seat-label="${escapar(etiqueta)}" data-seat-price="${escapar(asiento.precio_unitario ?? "")}">${escapar(etiqueta)}</button>`;
           }).join("");
-          return `
-            <div class="seat-row">
-              <div class="seat-row-label">
-                <strong>Fila ${fila.id}</strong>
-                <span>${fila.categoria}</span>
-                <small>${precioFila} por asiento</small>
-              </div>
-              <div class="seat-row-buttons">${botones}</div>
-            </div>
-          `;
+          return `<div class="seat-row"><div class="seat-row-label"><strong>Fila ${escapar(fila)}</strong><span>${escapar(nombres)}</span><small>${escapar(precioFila)} por asiento</small></div><div class="seat-row-buttons">${botones}</div></div>`;
         }).join("");
-        const sinFila = inventario.asientos.filter(asiento =>
-          !filas.some(fila => fila.id === asiento.fila)
-        );
-        const asientosSinFila = sinFila.length
-          ? `<p class="form-note">Hay ${sinFila.length} asientos históricos sin fila o precio verificable. No están disponibles para la compra.</p>`
-          : "";
+        const leyendaCategorias = Object.keys(categorias).filter(c=>presentes.has(c)).map(c=>`<span class="legend-item"><i class="category-swatch cat-${c}"></i>${categorias[c]}</span>`).join("");
+        const sinFila = inventario.asientos.filter(asiento => !tieneUbicacion(asiento));
+        const asientosSinFila = sinFila.length ? `<p class="form-note">Hay ${sinFila.length} asientos históricos sin ubicación verificable. No están disponibles para la compra.</p>` : "";
         const zones = inventario.zonas.map(zona => `
           <button type="button" class="zone-option"
             data-zone-id="${zona.id}"
@@ -262,7 +262,7 @@
           <h1>Seleccioná tus entradas</h1>
           <div class="seat-layout" style="margin-top:26px">
             <div>
-              ${seats ? `<section class="card panel"><p class="eyebrow">Ubicación numerada</p><h2>Asientos</h2><div class="stage" aria-label="Escenario">ESCENARIO</div><div class="seat-map">${seats}</div><div class="seat-legend" aria-label="Estados de asientos"><span class="legend-item"><i class="legend-swatch"></i>Disponible</span><span class="legend-item"><i class="legend-swatch chosen"></i>Seleccionado</span><span class="legend-item"><i class="legend-swatch taken"></i>Ocupado</span></div>${asientosSinFila}</section>` : ""}
+              ${seats ? `<section class="card panel"><p class="eyebrow">Ubicación numerada</p><h2>Asientos</h2><div class="stage" aria-label="Escenario">ESCENARIO</div><div class="seat-map">${seats}</div><div class="seat-legend" aria-label="Estados de asientos">${leyendaCategorias}<span class="legend-item"><i class="legend-swatch chosen"></i>Seleccionado</span><span class="legend-item"><i class="legend-swatch taken"></i>Ocupado</span></div>${asientosSinFila}</section>` : ""}
               ${zones ? `<section class="card panel" style="margin-top:18px"><p class="eyebrow">Acceso general</p><h2>Zonas</h2>${zones}</section>` : ""}
               ${asientosSinFilaPanel}
               ${sinInventario}
@@ -295,6 +295,7 @@
 
         document.querySelectorAll("[data-seat-id]").forEach(boton => {
           boton.addEventListener("click", () => {
+            if (enviando) return;
             document.querySelectorAll(".zone-option.selected").forEach(x => {
               x.classList.remove("selected");
               x.setAttribute("aria-pressed", "false");
@@ -329,6 +330,7 @@
         });
         document.querySelectorAll("[data-zone-id]").forEach(boton => {
           boton.addEventListener("click", () => {
+            if (enviando) return;
             document.querySelectorAll(".seat.selected").forEach(x => {
               x.classList.remove("selected");
               x.setAttribute("aria-pressed", "false");
@@ -351,7 +353,7 @@
           });
         });
         document.getElementById("general-quantity").addEventListener("input", event => {
-          if (seleccion?.tipo !== "general") return;
+          if (enviando || seleccion?.tipo !== "general") return;
           seleccion.cantidad = event.currentTarget.value === ""
             ? 0
             : Number(event.currentTarget.value);

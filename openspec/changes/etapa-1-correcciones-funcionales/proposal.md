@@ -1,36 +1,74 @@
-Proposal
-Why
-Las verificaciones manuales identificaron fallas de registro, permisos y filtros, además de necesidades de compra múltiple y precios por ubicación. Las verificaciones posteriores confirmaron que el inventario numerado configurable no recibe precios ni posiciones válidas fuera de la distribución de demostración, y que faltan acciones funcionales de gestión de eventos y carga de afiches. La Etapa I debe completar estos flujos sin reemplazar los microservicios, alterar compras existentes ni modificar las bases actuales sin autorización.
-What Changes
-- Corregir el registro y sus errores visibles, conservar el rechazo de credenciales incorrectas y aplicar autorización real por rol en frontend y backend.
-- Asignar roles automáticamente según el dominio exacto del correo: administrador.tkt.com, organizador.tkt.com y cliente para los demás dominios. Documentar que esta regla de demostración no acredita identidad ni autorización institucional y no es adecuada para producción sin controles adicionales.
-- Verificar perfiles personales, persistencia de usuarios y gestión administrativa con datos reales.
-- Completar la gestión de eventos por organizadores y administradores, con límites de propiedad y controles de permisos. Habilitar consulta, continuación de edición, publicación y eliminación segura de borradores; permitir edición de información publicada sin comprometer entradas vendidas.
-- Unificar el filtrado de categorías equivalentes sin cambiar las etiquetas originales de los afiches.
-- Conservar los 15 eventos de demostración existentes e incorporar 20 eventos nuevos con los datos exactos de sus afiches, imágenes completas, precios y modalidades solicitadas.
-- Implementar inventario numerado con cantidades configurables de filas y asientos por fila, precio único o precios diferenciados por ubicación (preferencial, intermedia y económica), categorías y colores coherentes entre creación y selección de entradas.
-- Persistir nombre, fila, posición, categoría y precio unitario de los nuevos asientos. Mantener compatibilidad con inventarios anteriores y no inventar metadatos históricos faltantes. Preparar una nueva migración Alembic sin modificar las revisiones ya aplicadas.
-- Implementar selección numerada dinámica y compra de múltiples entradas o cantidades de acceso general, con precios autoritativos, disponibilidad persistida, transacciones atómicas e idempotencia. Mantener un precio por zona de acceso general.
-- Completar confirmación e historial privado con importes y detalles de cada compra.
-- Reemplazar el campo URL del afiche por selección de archivos locales con vista previa, validación de formato, contenido y tamaño, almacenamiento persistente gestionado por Catálogo, referencia en PostgreSQL e imagen predeterminada cuando no se cargue un afiche. Conservar los afiches existentes y la estética original.
-- Identificar y limpiar exclusivamente eventos de prueba autorizados y sin compras asociadas, mediante respaldos previos y coordinación entre Catálogo y Ventas. Preservar eventos originales, usuarios, compras e integridad del inventario.
-- Preparar un único comando PowerShell para iniciar y verificar Gateway, Catálogo, Ventas y frontend usando únicamente .env.test.
-- Actualizar documentación y pruebas, incluidas instrucciones seguras para las pruebas heredadas del monolito, matriz de permisos, pruebas de regresión y aceptación manual.
-- Preparar migraciones y seed idempotente; probar primero en bases aisladas y no ejecutar operaciones sobre bases actuales sin autorización expresa.
-- Validar las especificaciones y archivar el change únicamente después de verificar las tareas requeridas.
-- No iniciar la Etapa II ni instalar Docker, Redis u Ollama.
-Capabilities
-New Capabilities
-- password-recovery: solicitud segura y restablecimiento con tokens temporales y de un solo uso.
-- dynamic-event-catalog: catálogo público con datos reales, filtros, detalle y contador dinámico.
-- purchase-history: consulta de compras realizadas por el usuario autenticado.
-- test-event-seed: carga reproducible e idempotente de los 35 eventos de demostración y su inventario; limpieza controlada de datos de prueba sin afectar eventos originales ni compras.
-Modified Capabilities
-- autenticacion: registro y errores legibles, validaciones, asignación de roles por dominio para demostración, sesión y navegación según rol.
-- api-gateway: autorización efectiva, perfil personal, respuestas de error utilizables y coordinación de eventos, imágenes, inventarios y compras.
-- catalogo: metadatos de eventos, filtros coherentes, gestión delimitada por propiedad/rol y almacenamiento de afiches.
-- gestion-eventos: creación, consulta, edición, publicación y eliminación segura de borradores propios para organizadores y gestión global para administradores, con protección de compras existentes.
-- compra tickets: selección dinámica de múltiples entradas, colores y precios por ubicación, resumen de importes y acceso general por cantidad.
-- ventas: inventario configurable por fila/posición/zona, precios persistidos, compra atómica multi-entrada, idempotencia por operación y coordinación segura de cambios de inventario.
-Impact
-Se modificarán las APIs y modelos de Gateway, Catálogo y Ventas, las migraciones, el seed, los mockups, las pruebas y la documentación. Se reutilizarán PostgreSQL, JWT, las transacciones y la idempotencia existentes. Se mantendrán los estilos, colores y tipografía originales, incorporando colores de categorías de asientos. La nueva migración conservará identificadores, compras y datos históricos; el almacenamiento de imágenes deberá persistir entre reinicios. Las pruebas nuevas utilizarán exclusivamente bases aisladas; las migraciones, el seed y la limpieza sobre bases actuales quedan sujetos a autorización expresa y respaldos previos cuando corresponda. Las mejoras de edición, afiches y precios configurables amplían el alcance funcional del Core sin adelantar las etapas II y III.
+# Proposal
+
+## Why
+
+Durante las pruebas realizadas en la primera etapa del proyecto se detectaron algunos problemas relacionados con el registro de usuarios, los permisos, los filtros de búsqueda y la compra de entradas.
+
+También surgió la necesidad de mejorar la gestión de eventos, permitir diferentes distribuciones de asientos, configurar precios según la ubicación y facilitar la carga de imágenes.
+
+El objetivo de este cambio es mejorar y completar las funcionalidades de la Ticketera Virtual, manteniendo la arquitectura de microservicios, la integridad de los datos y la estética original de la aplicación.
+
+## What Changes
+
+- Mejorar el registro de usuarios, las validaciones y los mensajes de error.
+- Asignar automáticamente los roles según el dominio del correo electrónico: `administrador.tkt.com` para administradores, `organizador.tkt.com` para organizadores y cliente para los demás dominios. Esta modalidad se utiliza para la demostración del proyecto y requiere controles adicionales para su uso en producción.
+- Incorporar perfiles personales y verificar que los datos de los usuarios se almacenen correctamente en PostgreSQL.
+- Adaptar las pantallas y funcionalidades según el rol del usuario autenticado.
+- Permitir que los administradores gestionen los usuarios y eventos de la plataforma.
+- Permitir que los organizadores creen, consulten, editen y publiquen sus propios eventos.
+- Permitir la edición de eventos únicamente cuando se encuentren en estado borrador.
+- Restringir la eliminación de eventos al administrador, siempre que no tengan compras asociadas.
+- Mejorar los filtros de búsqueda por nombre, ciudad, categoría y fecha.
+- Conservar los 15 eventos de demostración iniciales e incorporar 20 nuevos eventos con sus correspondientes afiches, ciudades, categorías, fechas y precios.
+- Permitir configurar la cantidad de filas y asientos de cada evento.
+- Incorporar la posibilidad de establecer un precio único o diferentes precios según la ubicación de los asientos.
+- Utilizar colores para diferenciar las categorías preferencial, intermedia y económica.
+- Almacenar el nombre, la fila, la posición, la categoría y el precio de cada asiento en la base de datos.
+- Incorporar una nueva migración con Alembic sin modificar las migraciones aplicadas anteriormente.
+- Permitir la compra de una o varias entradas numeradas y entradas de acceso general.
+- Mantener los controles de concurrencia e idempotencia para evitar la doble venta y la duplicación de compras.
+- Mostrar los asientos disponibles y ocupados, junto con el importe total de la compra.
+- Incorporar la confirmación de compra y el historial personal de cada cliente.
+- Reemplazar el campo URL de las imágenes por un selector de archivos desde la computadora.
+- Validar el formato, contenido y tamaño de las imágenes, almacenar los archivos y guardar su referencia en PostgreSQL.
+- Mantener los afiches existentes y utilizar una imagen predeterminada cuando no se seleccione ninguna.
+- Identificar y eliminar los datos generados durante las pruebas, incluyendo usuarios, eventos y compras sintéticas autorizadas, realizando previamente los respaldos correspondientes.
+- Mantener separados los datos de funcionamiento de la aplicación y los datos utilizados durante las pruebas.
+- Incorporar una configuración que permita verificar las conexiones a las bases de pruebas antes de ejecutar pytest.
+- Mantener las instrucciones para iniciar Gateway, Catálogo, Ventas y el frontend desde PowerShell.
+- Actualizar las pruebas automatizadas, la documentación y las especificaciones de OpenSpec.
+- Validar y archivar el change una vez que las funcionalidades y tareas correspondientes estén verificadas.
+
+## Capabilities
+
+### New Capabilities
+
+- **password-recovery:** recuperación de contraseña mediante tokens temporales y de un solo uso.
+- **dynamic-event-catalog:** catálogo dinámico de eventos con información real, filtros de búsqueda y detalle de cada evento.
+- **purchase-history:** consulta del historial de compras del usuario autenticado.
+- **test-event-seed:** carga de los 35 eventos de demostración y sus inventarios, evitando la duplicación de registros y preservando los datos válidos.
+
+### Modified Capabilities
+
+- **autenticacion:** mejoras en el registro, validaciones, asignación de roles, recuperación de contraseña y manejo de sesiones.
+- **api-gateway:** validación de permisos, consulta del perfil personal y comunicación con los servicios de Catálogo y Ventas.
+- **catalogo:** incorporación de información de los eventos, filtros de búsqueda, gestión de imágenes y control de publicación.
+- **gestion-eventos:** creación, consulta, edición de borradores, publicación y eliminación de eventos según los permisos correspondientes.
+- **compra tickets:** selección dinámica de asientos, precios diferenciados, compra de múltiples entradas y acceso general.
+- **ventas:** gestión del inventario configurable, disponibilidad de entradas, almacenamiento de precios, control de concurrencia e idempotencia de las compras.
+
+## Impact
+
+Los cambios afectan principalmente a los microservicios Gateway, Catálogo y Ventas, las bases de datos PostgreSQL, las migraciones, las pantallas del frontend, las pruebas automatizadas y la documentación del proyecto.
+
+Se mantiene la arquitectura existente y se reutilizan las tecnologías y mecanismos implementados anteriormente, como JWT, SQLAlchemy, Alembic, las transacciones y la idempotencia.
+
+Las modificaciones en el inventario permiten trabajar con diferentes distribuciones de asientos y precios, sin modificar los identificadores ni los datos históricos válidos.
+
+La incorporación de la carga de imágenes facilita la creación de eventos por parte de los organizadores y administradores.
+
+También se mejora la configuración de las pruebas mediante el uso de bases de datos independientes, evitando que las ejecuciones de pytest afecten los datos utilizados por la aplicación.
+
+Se mantienen los colores, la tipografía y el diseño original de la Ticketera Virtual.
+
+El objetivo de estas modificaciones es completar y mejorar el funcionamiento de la Etapa I – Core, garantizando que las funcionalidades desarrolladas coincidan con las especificaciones y los requerimientos del proyecto.
