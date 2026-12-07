@@ -36,6 +36,10 @@ from .database import (
     listar_usuarios,
     guardar_usuario,
 )
+from .recommendations import (
+    invalidar_cache_por_cambio_evento,
+    invalidar_recomendaciones_cliente,
+)
 
 
 app = FastAPI(
@@ -387,7 +391,9 @@ def actualizar_evento_administrado(
         jsonable_encoder(actualizacion, exclude_unset=True),
     )
     _validar_respuesta_servicio(respuesta, "Catálogo", (200,))
-    return _leer_respuesta_json(respuesta, "Catálogo")
+    contenido = _leer_respuesta_json(respuesta, "Catálogo")
+    invalidar_cache_por_cambio_evento()
+    return contenido
 
 
 # Ruta protegida: solo administradores
@@ -637,9 +643,11 @@ def publicar_evento(
             "Catálogo",
             (200,),
         )
+        contenido = _leer_respuesta_json(respuesta, "Catálogo")
+        invalidar_cache_por_cambio_evento()
         return JSONResponse(
             status_code=respuesta.status_code,
-            content=_leer_respuesta_json(respuesta, "Catálogo"),
+            content=contenido,
         )
 
 
@@ -687,6 +695,10 @@ def comprar_entrada(
             status_code=503,
             detail="El servicio de Ventas devolvió un error"
         )
+
+    if respuesta.status_code in (200, 201):
+        usuario = verificar_token(credenciales.credentials)
+        invalidar_recomendaciones_cliente(int(usuario["sub"]))
 
     return JSONResponse(
         status_code=respuesta.status_code,
@@ -783,7 +795,9 @@ def obtener_imagen(nombre: str):
 def editar_evento(evento: ActualizarEvento, evento_id: int = Path(gt=0), credenciales: HTTPAuthorizationCredentials = Depends(autenticacion_bearer)):
     respuesta = _solicitar_servicio("PATCH", f"{CATALOGO_URL}/eventos/{evento_id}", credenciales.credentials, jsonable_encoder(evento, exclude_unset=True))
     _validar_respuesta_servicio(respuesta, "Catálogo", (200,))
-    return _leer_respuesta_json(respuesta, "Catálogo")
+    contenido = _leer_respuesta_json(respuesta, "Catálogo")
+    invalidar_cache_por_cambio_evento()
+    return contenido
 
 
 @app.delete("/eventos/{evento_id}")
@@ -793,4 +807,6 @@ def eliminar_evento(evento_id: int = Path(gt=0), usuario=Depends(requerir_roles(
             r = cliente.delete(f"{CATALOGO_URL}/eventos/{evento_id}", headers={"Authorization": f"Bearer {credenciales.credentials}"})
     except httpx.RequestError as error: raise HTTPException(503, "No se confirmó la eliminación. Reintentá.") from error
     _validar_respuesta_servicio(r, "Catálogo", (200,))
-    return _leer_respuesta_json(r, "Catálogo")
+    contenido = _leer_respuesta_json(r, "Catálogo")
+    invalidar_cache_por_cambio_evento()
+    return contenido

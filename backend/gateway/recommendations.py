@@ -9,13 +9,28 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timezone
+import logging
+from time import perf_counter
 from typing import Any
 
 import httpx
 from fastapi import HTTPException
 
+from .recommendation_cache import (
+    CATALOGO_TTL_SECONDS,
+    RECOMENDACIONES_TTL_SECONDS,
+    Cache,
+    InMemoryCache,
+    catalogo_cache_key,
+    normalizar_limite,
+    recommendations_cache_key,
+    recommendations_cache_prefix,
+)
+
 
 HTTP_TIMEOUT_SECONDS = 5.0
+RECOMMENDATION_CACHE: Cache = InMemoryCache()
+_logger = logging.getLogger("uvicorn.error")
 
 
 @dataclass(frozen=True)
@@ -209,6 +224,29 @@ def consultar_catalogo_publicado(catalogo_url: str) -> list[dict[str, Any]]:
     return eventos
 
 
+def consultar_catalogo_cacheado(
+    catalogo_url: str,
+    cache: Cache = RECOMMENDATION_CACHE,
+) -> list[dict[str, Any]]:
+    key = catalogo_cache_key()
+    try:
+        cached = cache.get(key)
+        if cached is not None:
+            if isinstance(cached, list) and all(isinstance(evento, dict) for evento in cached):
+                return [dict(evento) for evento in cached]
+            cache.invalidate(key)
+            _logger.info("recommendation_cache event=invalid cache_type=catalog duration_ms=0.00")
+    except Exception:
+        _logger.warning("recommendation_cache event=error cache_type=catalog duration_ms=0.00")
+
+    eventos = consultar_catalogo_publicado(catalogo_url)
+    try:
+        cache.set(key, [dict(evento) for evento in eventos], CATALOGO_TTL_SECONDS)
+    except Exception:
+        _logger.warning("recommendation_cache event=error cache_type=catalog duration_ms=0.00")
+    return eventos
+
+
 def consultar_historial_propio(ventas_url: str, token: str) -> list[dict[str, Any]]:
     with httpx.Client(timeout=HTTP_TIMEOUT_SECONDS) as cliente:
         contenido = _consultar(
@@ -256,3 +294,67 @@ def recomponer_recomendaciones(
     ids = [evento["id"] for evento in eventos if type(evento.get("id")) is int]
     disponibilidad = consultar_disponibilidad_consolidada(ventas_url, ids)
     return rankear_recomendaciones(eventos, compras, disponibilidad, ahora)
+
+
+def recomponer_recomendaciones_cacheadas(
+    catalogo_url: str,
+    ventas_url: str,
+    token: str,
+    cliente_id: int,
+    limite: int | None = None,
+    ahora: datetime | None = None,
+    cache: Cache = RECOMMENDATION_CACHE,
+) -> list[Recomendacion]:
+    """Obtiene recomendaciones cacheadas; al recomponer consulta historial y disponibilidad."""
+    limite_normalizado = normalizar_limite(limite)
+    key = recommendations_cache_key(cliente_id, limite_normalizado)
+    started_at = perf_counter()
+    try:
+        cached = cache.get(key)
+        if cached is not None:
+            if isinstance(cached, list) and all(isinstance(item, Recomendacion) for item in cached):
+                _logger.info(
+                    "recommendation_cache event=hit cache_type=recommendations duration_ms=%.2f",
+                    (perf_counter() - started_at) * 1000,
+                )
+                return cached[:limite_normalizado]
+            cache.invalidate(key)
+            _logger.info("recommendation_cache event=invalid cache_type=recommendations duration_ms=0.00")
+    except Exception:
+        _logger.warning("recommendation_cache event=error cache_type=recommendations duration_ms=0.00")
+
+    eventos = consultar_catalogo_cacheado(catalogo_url, cache)
+    compras = consultar_historial_propio(ventas_url, token)
+    ids = [evento["id"] for evento in eventos if type(evento.get("id")) is int]
+    disponibilidad = consultar_disponibilidad_consolidada(ventas_url, ids)
+    resultado = rankear_recomendaciones(eventos, compras, disponibilidad, ahora)[:limite_normalizado]
+    try:
+        cache.set(key, resultado, RECOMENDACIONES_TTL_SECONDS)
+    except Exception:
+        _logger.warning("recommendation_cache event=error cache_type=recommendations duration_ms=0.00")
+    _logger.info(
+        "recommendation_cache event=miss cache_type=recommendations duration_ms=%.2f",
+        (perf_counter() - started_at) * 1000,
+    )
+    return resultado
+
+
+def invalidar_recomendaciones_cliente(
+    cliente_id: int,
+    cache: Cache = RECOMMENDATION_CACHE,
+) -> int:
+    try:
+        return cache.invalidate_prefix(recommendations_cache_prefix(cliente_id))
+    except Exception:
+        _logger.warning("recommendation_cache event=error cache_type=recommendations duration_ms=0.00")
+        return 0
+
+
+def invalidar_cache_por_cambio_evento(cache: Cache = RECOMMENDATION_CACHE) -> int:
+    removed = 0
+    try:
+        removed += int(cache.invalidate(catalogo_cache_key()))
+        removed += cache.invalidate_prefix(recommendations_cache_prefix())
+    except Exception:
+        _logger.warning("recommendation_cache event=error cache_type=recommendations duration_ms=0.00")
+    return removed

@@ -10,13 +10,13 @@
 
 ## 2. Caché local en memoria
 
-- [ ] 2.1 Implementar una interfaz de caché y una implementación en memoria con biblioteca estándar, bloqueo de concurrencia, TTL por reloj monotónico y capacidad máxima; verificar lecturas/escrituras concurrentes y ausencia de errores de carrera.
-- [ ] 2.2 Implementar claves versionadas y normalizadas para catálogo y recomendaciones por cliente/límite, sin JWT ni datos sensibles; verificar igualdad para parámetros equivalentes y aislamiento entre clientes.
-- [ ] 2.3 Cachear el catálogo usado por el recomendador con TTL de 120 segundos y una política de expulsión documentada; verificar hit, miss, vencimiento y límite de capacidad.
-- [ ] 2.4 Cachear recomendaciones personalizadas durante 60 segundos y consultar historial/disponibilidad al recomponer; verificar que no se reutilicen como fuente de verdad para compras.
-- [ ] 2.5 Implementar degradación segura ante entrada vencida, contenido inválido o error de caché; verificar que se recompone o devuelve error explícito sin eventos inventados.
-- [ ] 2.6 Invalidar recomendaciones del cliente después de una compra confirmada por Gateway y el catálogo/recomendaciones locales después de publicar, editar o eliminar eventos por Gateway; verificar cada disparador y conservar TTL/revalidación para cambios externos.
-- [ ] 2.7 Registrar hit, miss, vencimiento, invalidación y duración sin tokens ni historial completo; verificar los campos de observabilidad con pruebas.
+- [x] 2.1 Implementar una interfaz de caché y una implementación en memoria con biblioteca estándar, bloqueo de concurrencia, TTL por reloj monotónico y capacidad máxima; verificar lecturas/escrituras concurrentes y ausencia de errores de carrera.
+- [x] 2.2 Implementar claves versionadas y normalizadas para catálogo y recomendaciones por cliente/límite, sin JWT ni datos sensibles; verificar igualdad para parámetros equivalentes y aislamiento entre clientes.
+- [x] 2.3 Cachear el catálogo usado por el recomendador con TTL de 120 segundos y una política de expulsión documentada; verificar hit, miss, vencimiento y límite de capacidad.
+- [x] 2.4 Cachear recomendaciones personalizadas durante 60 segundos y consultar historial/disponibilidad al recomponer; verificar que no se reutilicen como fuente de verdad para compras.
+- [x] 2.5 Implementar degradación segura ante entrada vencida, contenido inválido o error de caché; verificar que se recompone o devuelve error explícito sin eventos inventados.
+- [x] 2.6 Invalidar recomendaciones del cliente después de una compra confirmada por Gateway y el catálogo/recomendaciones locales después de publicar, editar o eliminar eventos por Gateway; verificar cada disparador y conservar TTL/revalidación para cambios externos.
+- [x] 2.7 Registrar hit, miss, vencimiento, invalidación y duración sin tokens ni historial completo; verificar los campos de observabilidad con pruebas.
 
 ## 3. API e integración con el frontend
 

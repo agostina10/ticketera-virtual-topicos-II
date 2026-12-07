@@ -443,6 +443,55 @@ def test_publicacion_se_enruta_a_catalogo_y_rechaza_roles_incorrectos(
 
 
 @pytest.mark.parametrize(
+    ("method", "path", "role", "body"),
+    [
+        ("PATCH", "/eventos/75/publicar", "event_owner", None),
+        ("PATCH", "/eventos/75", "event_owner", {"nombre": "Actualizado"}),
+        ("PATCH", "/administrador/eventos/75", "administrador", {"nombre": "Actualizado"}),
+        ("DELETE", "/eventos/75", "event_owner", None),
+    ],
+)
+def test_cambios_confirmados_de_evento_invalidan_cache(
+    gateway,
+    monkeypatch,
+    method,
+    path,
+    role,
+    body,
+):
+    client, module = gateway
+    invalidaciones = []
+    monkeypatch.setattr(module, "invalidar_cache_por_cambio_evento", lambda: invalidaciones.append(True))
+
+    class Cliente:
+        def __init__(self, timeout):
+            assert timeout in (5.0, 20)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def request(self, *_args, **_kwargs):
+            return FakeResponse(200, {"id": 75, "estado": "publicado"})
+
+        def delete(self, *_args, **_kwargs):
+            return FakeResponse(200, {"id": 75, "estado": "eliminado"})
+
+    monkeypatch.setattr(module.httpx, "Client", Cliente)
+    respuesta = client.request(
+        method,
+        path,
+        headers={"Authorization": f"Bearer {crear_token(role)}"},
+        json=body,
+    )
+
+    assert respuesta.status_code == 200
+    assert invalidaciones == [True]
+
+
+@pytest.mark.parametrize(
     ("error", "status_code"),
     [
         (httpx.ReadTimeout("timeout"), 504),

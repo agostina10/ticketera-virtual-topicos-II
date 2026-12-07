@@ -109,6 +109,51 @@ def test_proxy_reenvia_jwt_y_payload_y_conserva_respuesta_201(
     }]
 
 
+@pytest.mark.parametrize("status_code", [200, 201])
+def test_compra_confirmada_invalida_solo_recomendaciones_del_cliente(
+    gateway,
+    monkeypatch,
+    status_code,
+):
+    client, module = gateway
+    instalar_cliente_http(
+        monkeypatch,
+        module,
+        respuesta=(status_code, {"mensaje": "Compra confirmada", "compra": {}}),
+    )
+    clientes_invalidados = []
+    monkeypatch.setattr(
+        module,
+        "invalidar_recomendaciones_cliente",
+        lambda cliente_id: clientes_invalidados.append(cliente_id),
+    )
+
+    respuesta = client.post(
+        "/compras",
+        headers={"Authorization": f"Bearer {crear_token()}"},
+        json={"operation_id": "op-cache", "evento_id": 25, "asiento_id": 38},
+    )
+
+    assert respuesta.status_code == status_code
+    assert clientes_invalidados == [42]
+
+
+def test_compra_no_confirmada_no_invalida_recomendaciones(gateway, monkeypatch):
+    client, module = gateway
+    instalar_cliente_http(monkeypatch, module, respuesta=(409, {"detail": "Sin disponibilidad"}))
+    clientes_invalidados = []
+    monkeypatch.setattr(module, "invalidar_recomendaciones_cliente", lambda cliente_id: clientes_invalidados.append(cliente_id))
+
+    respuesta = client.post(
+        "/compras",
+        headers={"Authorization": f"Bearer {crear_token()}"},
+        json={"operation_id": "op-cache", "evento_id": 25, "asiento_id": 38},
+    )
+
+    assert respuesta.status_code == 409
+    assert clientes_invalidados == []
+
+
 @pytest.mark.parametrize(
     ("status_code", "mensaje"),
     [
