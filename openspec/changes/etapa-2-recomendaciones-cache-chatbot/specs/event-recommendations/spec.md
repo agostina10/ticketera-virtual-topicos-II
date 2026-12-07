@@ -20,17 +20,17 @@ El Gateway MUST generar recomendaciones personalizadas para un cliente autentica
 - **THEN** recibe eventos publicados y disponibles próximos, ordenados por fecha e identificador
 
 ### Requirement: Elegibilidad y revalidación
-El Gateway MUST excluir eventos ya comprados por el cliente, vencidos, no publicados, eliminados o sin disponibilidad, y MUST revalidar la disponibilidad mediante Ventas al recomponer resultados.
+El Gateway MUST excluir eventos ya comprados por el cliente, vencidos, no publicados, eliminados o sin disponibilidad, y MUST revalidar historial y disponibilidad mediante Ventas antes de responder, incluso cuando el ranking provenga de caché.
 
 #### Scenario: Evento agotado o comprado
 - **GIVEN** un evento figura en el catálogo pero está agotado o ya fue comprado por el cliente
 - **WHEN** se calculan recomendaciones
 - **THEN** el evento no aparece en la respuesta
 
-#### Scenario: Cambio de disponibilidad
-- **GIVEN** un resultado cacheado venció o fue invalidado
-- **WHEN** el Gateway recompone recomendaciones
-- **THEN** consulta disponibilidad vigente y excluye los eventos agotados
+#### Scenario: Cambio de disponibilidad sobre resultado cacheado
+- **GIVEN** existe un resultado cacheado y un evento se agotó o el cliente lo compró posteriormente
+- **WHEN** el Gateway responde recomendaciones
+- **THEN** consulta historial y disponibilidad vigentes y excluye ese evento
 
 ### Requirement: Consulta mediante APIs
 El Gateway MUST obtener catálogo, historial y disponibilidad mediante las APIs de los servicios propietarios y MUST NOT leer directamente bases ajenas.

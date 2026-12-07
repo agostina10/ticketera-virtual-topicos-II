@@ -36,11 +36,23 @@
       </div>
     </section>
 
+    <section id="recommendations-section" aria-labelledby="recommended-events" hidden>
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow">Para vos</p>
+          <h2 id="recommended-events">Recomendados para vos</h2>
+          <p class="lede">Descubrí eventos seleccionados según tus intereses.</p>
+        </div>
+      </div>
+      <div class="event-grid" id="recommendations-grid" aria-live="polite"></div>
+      <p class="form-note" id="recommendations-state" hidden></p>
+    </section>
+
     <section aria-labelledby="eventos">
       <div class="section-heading">
         <div>
           <p class="eyebrow">Agenda abierta</p>
-          <h2 id="eventos">Eventos publicados</h2>
+          <h2 id="eventos">Todos los eventos</h2>
         </div>
         <span class="pill" id="event-count">Cargando eventos...</span>
       </div>
@@ -84,11 +96,76 @@
   <script>
     const API = "http://127.0.0.1:8000";
     const grid = document.getElementById("event-grid");
+    const recommendationsSection = document.getElementById("recommendations-section");
+    const recommendationsGrid = document.getElementById("recommendations-grid");
+    const recommendationsState = document.getElementById("recommendations-state");
     function formatoFecha(fecha) {
       return new Intl.DateTimeFormat("es-AR", {
         dateStyle: "long",
         timeStyle: "short"
       }).format(new Date(fecha));
+    }
+
+    function tarjetaEvento(evento, motivo = "") {
+      const afiche = evento.imagen
+        ? `<img src="${evento.imagen}" alt="Afiche de ${evento.nombre}" style="width:100%;height:100%;object-fit:contain;display:block">`
+        : "";
+      return `
+        <article class="event-card">
+          <div class="event-art" style="padding:0">${afiche}</div>
+          <div class="event-card-body">
+            <span class="pill">${evento.categoria}</span>
+            ${motivo ? `<span class="pill neutral">${motivo}</span>` : ""}
+            <span class="pill">${evento.disponible ? "Entradas disponibles" : "Entradas agotadas"}</span>
+            <h3>${evento.nombre}</h3>
+            <p>${evento.descripcion || ""}</p>
+            <ul class="meta-list">
+              <li><strong>Fecha</strong> ${formatoFecha(evento.fecha)}</li>
+              <li><strong>Lugar</strong> ${evento.lugar} · ${evento.ciudad}</li>
+            </ul>
+            <p style="margin:17px 0 0">
+              <strong>$${Math.round(evento.precio)}</strong>
+              <a class="text-link" style="margin-left:10px" href="evento.html?id=${evento.id}">Ver evento y entradas →</a>
+            </p>
+          </div>
+        </article>`;
+    }
+
+    function sesionCliente() {
+      const token = localStorage.getItem("ticketera_token");
+      try {
+        const usuario = JSON.parse(localStorage.getItem("ticketera_usuario") || "null");
+        return token && usuario?.rol === "cliente" ? { token, usuario } : null;
+      } catch {
+        return null;
+      }
+    }
+
+    async function cargarRecomendaciones() {
+      const sesion = sesionCliente();
+      if (!sesion) return;
+      recommendationsSection.hidden = false;
+      recommendationsGrid.innerHTML = "";
+      recommendationsState.hidden = true;
+      try {
+        const respuesta = await fetch(`${API}/recomendaciones/mias`, {
+          headers: { Authorization: `Bearer ${sesion.token}` }
+        });
+        if (!respuesta.ok) throw new Error("No pudimos cargar recomendaciones en este momento.");
+        const datos = await respuesta.json();
+        if (!Array.isArray(datos.recomendaciones)) throw new Error("No pudimos cargar recomendaciones en este momento.");
+        if (!datos.recomendaciones.length) {
+          recommendationsState.textContent = "Por ahora no encontramos eventos recomendables para vos.";
+          recommendationsState.hidden = false;
+          return;
+        }
+        recommendationsGrid.innerHTML = datos.recomendaciones.map(({ evento, motivo }) =>
+          tarjetaEvento(evento, motivo)
+        ).join("");
+      } catch (error) {
+        recommendationsState.textContent = error.message;
+        recommendationsState.hidden = false;
+      }
     }
 
     async function cargarEventos() {
@@ -117,27 +194,7 @@
           grid.innerHTML = "<p class=\"form-note\">No existen resultados para los filtros seleccionados.</p>";
           return;
         }
-        grid.innerHTML = datos.eventos.map(evento => `
-          <article class="event-card">
-            <div class="event-art" style="padding:0">
-              <img src="${evento.imagen || "imagenes/placeholder.png"}" alt="Afiche de ${evento.nombre}" style="width:100%;height:100%;object-fit:contain;display:block">
-            </div>
-            <div class="event-card-body">
-              <span class="pill">${evento.categoria}</span>
-              <span class="pill">${evento.disponible ? "Entradas disponibles" : "Entradas agotadas"}</span>
-              <h3>${evento.nombre}</h3>
-              <p>${evento.descripcion || ""}</p>
-              <ul class="meta-list">
-                <li><strong>Fecha</strong> ${formatoFecha(evento.fecha)}</li>
-                <li><strong>Lugar</strong> ${evento.lugar} · ${evento.ciudad}</li>
-              </ul>
-              <p style="margin:17px 0 0">
-                <strong>$${Math.round(evento.precio)}</strong>
-                <a class="text-link" style="margin-left:10px" href="evento.html?id=${evento.id}">Ver evento y entradas →</a>
-              </p>
-            </div>
-          </article>
-        `).join("");
+        grid.innerHTML = datos.eventos.map(evento => tarjetaEvento(evento)).join("");
       } catch (error) {
         grid.innerHTML = `<p class="form-note">${error.message}</p>`;
         document.getElementById("event-count").textContent = "Catálogo no disponible";
@@ -146,6 +203,7 @@
 
     document.getElementById("filter-button").addEventListener("click", cargarEventos);
     document.getElementById("buscar").addEventListener("input", cargarEventos);
+    cargarRecomendaciones();
     cargarEventos();
   </script>
 </body>

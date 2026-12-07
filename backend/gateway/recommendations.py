@@ -152,7 +152,9 @@ def rankear_recomendaciones(
             continue
         fecha = _fecha_evento(evento["fecha"])
         puntaje, motivo = _motivo(evento, preferencias)
-        candidatas.append((-puntaje, fecha, evento["id"], dict(evento), motivo))
+        evento_recomendado = dict(evento)
+        evento_recomendado["disponible"] = disponibilidad[str(evento["id"])]
+        candidatas.append((-puntaje, fecha, evento["id"], evento_recomendado, motivo))
 
     candidatas.sort(key=lambda candidata: candidata[:3])
     return [
@@ -305,10 +307,11 @@ def recomponer_recomendaciones_cacheadas(
     ahora: datetime | None = None,
     cache: Cache = RECOMMENDATION_CACHE,
 ) -> list[Recomendacion]:
-    """Obtiene recomendaciones cacheadas; al recomponer consulta historial y disponibilidad."""
+    """Obtiene recomendaciones y revalida historial/disponibilidad antes de responder."""
     limite_normalizado = normalizar_limite(limite)
     key = recommendations_cache_key(cliente_id, limite_normalizado)
     started_at = perf_counter()
+    cached = None
     try:
         cached = cache.get(key)
         if cached is not None:
@@ -317,11 +320,21 @@ def recomponer_recomendaciones_cacheadas(
                     "recommendation_cache event=hit cache_type=recommendations duration_ms=%.2f",
                     (perf_counter() - started_at) * 1000,
                 )
-                return cached[:limite_normalizado]
-            cache.invalidate(key)
-            _logger.info("recommendation_cache event=invalid cache_type=recommendations duration_ms=0.00")
+            else:
+                cache.invalidate(key)
+                cached = None
+                _logger.info("recommendation_cache event=invalid cache_type=recommendations duration_ms=0.00")
     except Exception:
+        cached = None
         _logger.warning("recommendation_cache event=error cache_type=recommendations duration_ms=0.00")
+
+    if cached is not None:
+        return _revalidar_recomendaciones(
+            cached[:limite_normalizado],
+            ventas_url,
+            token,
+            ahora,
+        )
 
     eventos = consultar_catalogo_cacheado(catalogo_url, cache)
     compras = consultar_historial_propio(ventas_url, token)
@@ -336,6 +349,43 @@ def recomponer_recomendaciones_cacheadas(
         "recommendation_cache event=miss cache_type=recommendations duration_ms=%.2f",
         (perf_counter() - started_at) * 1000,
     )
+    return resultado
+
+
+def _revalidar_recomendaciones(
+    recomendaciones: list[Recomendacion],
+    ventas_url: str,
+    token: str,
+    ahora: datetime | None,
+) -> list[Recomendacion]:
+    """Descarta recomendaciones cacheadas compradas, vencidas o ya agotadas."""
+    compras = consultar_historial_propio(ventas_url, token)
+    eventos_comprados = {
+        compra["evento_id"]
+        for compra in compras
+        if isinstance(compra, dict) and type(compra.get("evento_id")) is int
+    }
+    ids = [
+        recomendacion.evento["id"]
+        for recomendacion in recomendaciones
+        if type(recomendacion.evento.get("id")) is int
+    ]
+    disponibilidad = consultar_disponibilidad_consolidada(ventas_url, ids)
+    instante = ahora or datetime.now(timezone.utc)
+    if instante.tzinfo is None:
+        instante = instante.replace(tzinfo=timezone.utc)
+    else:
+        instante = instante.astimezone(timezone.utc)
+    resultado: list[Recomendacion] = []
+    for recomendacion in recomendaciones:
+        evento = recomendacion.evento
+        if not es_elegible(evento, eventos_comprados, disponibilidad, instante):
+            continue
+        evento_revalidado = dict(evento)
+        evento_revalidado["disponible"] = disponibilidad[str(evento["id"])]
+        resultado.append(
+            Recomendacion(evento=evento_revalidado, motivo=recomendacion.motivo)
+        )
     return resultado
 
 

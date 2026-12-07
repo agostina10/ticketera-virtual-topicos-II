@@ -20,10 +20,10 @@
 
 ## 3. API e integración con el frontend
 
-- [ ] 3.1 Exponer y documentar en Swagger/OpenSpec `GET /recomendaciones/mias` para el rol cliente, con límite validado, respuesta, motivos de recomendación, límites de caché local y errores explícitos de upstream; verificar 200, 401, 403, 503 y 504 según corresponda.
-- [ ] 3.2 Mantener la revalidación de disponibilidad antes de responder una recomposición y preservar que Ventas confirme atómicamente toda compra; verificar que una recomendación no modifica inventario ni altera idempotencia.
-- [ ] 3.3 Incorporar la sección «Recomendados para vos» en la página de eventos para clientes autenticados, reutilizando tarjetas, imágenes y enlaces existentes; verificar visualmente que el catálogo normal continúa funcionando.
-- [ ] 3.4 Mostrar estados no bloqueantes para sesión ausente, cliente sin historial, falta de resultados o fallos temporales; verificar que ninguna de esas condiciones oculte ni rompa el catálogo existente.
+- [x] 3.1 Exponer y documentar en Swagger/OpenSpec `GET /recomendaciones/mias` para el rol cliente, con límite validado, respuesta, motivos de recomendación, límites de caché local y errores explícitos de upstream; verificar 200, 401, 403, 503 y 504 según corresponda.
+- [x] 3.2 Mantener la revalidación de disponibilidad antes de responder una recomposición y preservar que Ventas confirme atómicamente toda compra; verificar que una recomendación no modifica inventario ni altera idempotencia.
+- [x] 3.3 Incorporar la sección «Recomendados para vos» en la página de eventos para clientes autenticados, reutilizando tarjetas, imágenes y enlaces existentes; verificar visualmente que el catálogo normal continúa funcionando.
+- [x] 3.4 Mostrar estados no bloqueantes para sesión ausente, cliente sin historial, falta de resultados o fallos temporales; verificar que ninguna de esas condiciones oculte ni rompa el catálogo existente.
 ## 4. Verificación y preservación de Etapa I
 
 - [ ] 4.1 Añadir pruebas unitarias del ranking para categorías/ciudades inferidas, exclusiones, fechas, empates y fallback; verificar resultados deterministas.

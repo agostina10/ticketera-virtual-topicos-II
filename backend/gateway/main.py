@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 import httpx
 from pydantic import BaseModel, EmailStr, Field
-from fastapi import Depends, FastAPI, HTTPException, Path
+from fastapi import Depends, FastAPI, HTTPException, Path, Query
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import JSONResponse
 from fastapi.encoders import jsonable_encoder
@@ -39,6 +39,11 @@ from .database import (
 from .recommendations import (
     invalidar_cache_por_cambio_evento,
     invalidar_recomendaciones_cliente,
+    recomponer_recomendaciones_cacheadas,
+)
+from .recommendation_cache import (
+    CATALOGO_TTL_SECONDS,
+    RECOMENDACIONES_TTL_SECONDS,
 )
 
 
@@ -740,6 +745,35 @@ def consultar_mis_compras(
         raise HTTPException(status_code=error.response.status_code, detail="No se pudo consultar el historial")
     except (httpx.RequestError, ValueError):
         raise HTTPException(status_code=503, detail="El servicio de Ventas no está disponible")
+
+
+@app.get("/recomendaciones/mias")
+def consultar_mis_recomendaciones(
+    limite: int = Query(default=10, ge=1, le=50),
+    usuario=Depends(requerir_roles("cliente")),
+    credenciales: HTTPAuthorizationCredentials = Depends(autenticacion_bearer),
+):
+    recomendaciones = recomponer_recomendaciones_cacheadas(
+        CATALOGO_URL,
+        VENTAS_URL,
+        credenciales.credentials,
+        int(usuario["sub"]),
+        limite,
+    )
+    return {
+        "limite": limite,
+        "recomendaciones": [
+            {
+                "evento": recomendacion.evento,
+                "motivo": recomendacion.motivo,
+            }
+            for recomendacion in recomendaciones
+        ],
+        "cache": {
+            "catalogo_ttl_segundos": int(CATALOGO_TTL_SECONDS),
+            "recomendaciones_ttl_segundos": int(RECOMENDACIONES_TTL_SECONDS),
+        },
+    }
 @app.get("/organizador/eventos")
 def listar_eventos_del_organizador(
     usuario=Depends(requerir_roles("event_owner", "administrador")),

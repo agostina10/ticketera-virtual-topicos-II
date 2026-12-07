@@ -60,6 +60,20 @@ def test_ranking_excluye_comprados_no_publicados_agotados_vencidos_y_eventos_his
     assert resultado[0].motivo == "Evento próximo disponible"
 
 
+def test_ranking_expone_disponibilidad_confirmada_para_la_tarjeta_de_recomendacion():
+    eventos = [evento(1), evento(2)]
+
+    resultado = recommendations.rankear_recomendaciones(
+        eventos,
+        [],
+        {"1": True, "2": False},
+        AHORA,
+    )
+
+    assert [recomendacion.evento["id"] for recomendacion in resultado] == [1]
+    assert resultado[0].evento["disponible"] is True
+
+
 def test_cold_start_usa_fecha_e_identificador_y_devuelve_vacio_solo_sin_elegibles():
     eventos = [
         evento(3, fecha="2026-12-10T20:00:00"),

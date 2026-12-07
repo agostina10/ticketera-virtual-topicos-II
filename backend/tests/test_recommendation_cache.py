@@ -117,6 +117,7 @@ def test_recomposicion_cacheada_no_cachea_historial_ni_disponibilidad(monkeypatc
     assert tercera == primera
     assert llamadas == [
         "catalogo", "historial", ("disponibilidad", [1, 2]),
+        "historial", ("disponibilidad", [2]),
         "historial", ("disponibilidad", [1, 2]),
     ]
 
