@@ -2,11 +2,11 @@
 
 ## 1. Contratos y base del recomendador
 
-- [ ] 1.1 Actualizar contratos OpenSpec de Etapa II para recomendaciones basadas en historial y caché local; verificar que no incluyan Redis, Ollama, formularios de preferencias ni un microservicio adicional.
-- [ ] 1.2 Definir modelos y funciones puras de normalización, inferencia de categorías y ciudades, elegibilidad y ranking; verificar pruebas unitarias deterministas sin HTTP ni PostgreSQL.
-- [ ] 1.3 Implementar clientes HTTP del Gateway para catálogo, historial propio y disponibilidad consolidada, sin accesos directos a bases ajenas; verificar solicitudes, JWT cuando corresponda y traducción de 503/504 con dobles HTTP.
-- [ ] 1.4 Implementar la recomposición de recomendaciones que excluye eventos ya comprados, no publicados, agotados, eliminados o vencidos; verificar la exclusión mediante pruebas unitarias e integración.
-- [ ] 1.5 Implementar el fallback para clientes sin historial con eventos próximos y disponibles; verificar orden estable por fecha e identificador y respuesta vacía solo si no existen elegibles.
+- [x] 1.1 Actualizar contratos OpenSpec de Etapa II para recomendaciones basadas en historial y caché local; verificar que no incluyan Redis, Ollama, formularios de preferencias ni un microservicio adicional.
+- [x] 1.2 Definir modelos y funciones puras de normalización, inferencia de categorías y ciudades, elegibilidad y ranking; verificar pruebas unitarias deterministas sin HTTP ni PostgreSQL.
+- [x] 1.3 Implementar clientes HTTP del Gateway para catálogo, historial propio y disponibilidad consolidada, sin accesos directos a bases ajenas; verificar solicitudes, JWT cuando corresponda y traducción de 503/504 con dobles HTTP.
+- [x] 1.4 Implementar la recomposición de recomendaciones que excluye eventos ya comprados, no publicados, agotados, eliminados o vencidos; verificar la exclusión mediante pruebas unitarias e integración.
+- [x] 1.5 Implementar el fallback para clientes sin historial con eventos próximos y disponibles; verificar orden estable por fecha e identificador y respuesta vacía solo si no existen elegibles.
 
 ## 2. Caché local en memoria
 
