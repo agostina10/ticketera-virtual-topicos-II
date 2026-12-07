@@ -2,34 +2,33 @@
 
 ## Why
 
-La Etapa I debe quedar integrada con datos reales antes de agregar personalización. Esta change prepara e implementará recomendaciones, caché Redis y chatbot local sin mezclar responsabilidades ni permitir que una caché decida una compra.
+La Etapa II debe incorporar recomendaciones personalizadas y una estrategia de caché sin alterar el Core de la Etapa I. El historial de compras, el catálogo publicado y la disponibilidad ya existentes permiten mejorar el descubrimiento de eventos y los tiempos de respuesta sin introducir infraestructura adicional.
 
 ## What Changes
 
-- Incorporar un microservicio independiente de recomendaciones basado en Python y FastAPI.
-- Consultar Catálogo y Ventas únicamente mediante sus APIs públicas o internas autorizadas.
-- Recomendar eventos considerando ciudad, categoría, preferencias, presupuesto, fecha y disponibilidad.
-- Incorporar Redis opcional para caché temporal de recomendaciones con TTL, claves deterministas e invalidación.
-- Mantener continuidad del servicio ante fallos de Redis.
-- Medir respuestas con hit y miss de caché.
-- Incorporar chatbot con Ollama y Tool Calling para búsquedas conversacionales.
-- Mantener el modo convencional de recomendaciones si Ollama no está disponible.
-- Impedir que el chatbot invente datos o confirme compras sin autorización.
+- Implementar el motor de recomendaciones dentro del API Gateway, reutilizando HTTP hacia Catálogo y Ventas y sin acceso directo a sus bases PostgreSQL.
+- Generar recomendaciones para clientes autenticados a partir de su historial de compras: categorías, ciudades y características observables de los eventos adquiridos.
+- Excluir eventos ya comprados, no publicados, agotados, eliminados o vencidos; para clientes sin historial, recomendar eventos próximos y disponibles.
+- Revalidar disponibilidad contra Ventas cada vez que se recomponga un resultado, sin convertir la caché en una fuente de verdad para compras.
+- Incorporar una sección frontend «Recomendados para vos» con las tarjetas y enlaces existentes, sin agregar una pantalla ni un formulario manual de preferencias.
+- Incorporar una caché local en memoria, acotada y protegida para concurrencia, construida con la biblioteca estándar de Python.
+- Definir claves, capacidad, TTL, invalidación y degradación segura para el catálogo usado por el recomendador y para resultados personalizados.
+- Invalidar resultados pertinentes tras compras confirmadas que pasan por Gateway y ante cambios de eventos realizados por Gateway; conservar TTL y revalidación como protección ante cambios originados fuera de ese proceso.
+- Registrar de forma segura hit, miss, vencimiento y duración de cálculo.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `event-recommendations`: generación de recomendaciones integradas con el catálogo real.
-- `recommendation-cache`: caché Redis con TTL, claves deterministas, invalidación y degradación segura.
-- `ticketera-chatbot`: chatbot local con contexto y Tool Calling sobre las APIs existentes.
+- `event-recommendations`: recomendaciones personalizadas desde historial de compras, catálogo publicado y disponibilidad vigente.
+- `recommendation-cache`: caché local en memoria con TTL, capacidad acotada, invalidación y degradación segura.
 
 ### Modified Capabilities
 
-- `api-gateway`: rutas de recomendaciones y conversación hacia el microservicio sin exponer bases externas.
-- `catalogo`: datos consultables necesarios para recomendar eventos publicados.
-- `ventas`: disponibilidad consultable sin que la caché sea fuente definitiva de compra.
+- `api-gateway`: ruta autenticada de recomendaciones, composición con servicios propietarios e invalidación posterior a compras o cambios de eventos canalizados por Gateway.
 
 ## Impact
 
-Se incorporará un servicio FastAPI separado y dependencias nuevas solo al implementarlo. Redis y Ollama quedarán documentados para instalación manual y no se instalarán en esta fase. El Gateway delegará recomendaciones y chatbot sin compartir conexiones directas a Catálogo o Ventas.
+**Requerimientos del profesor cubiertos:** RF08 exige recomendaciones personalizadas según historial y preferencias del cliente; RT04 exige definir qué se cachea, dónde, su TTL y su invalidación. En esta etapa las preferencias se infieren automáticamente del historial, por decisión técnica aprobada, sin persistencia ni formulario adicional.
+
+El Gateway, Catálogo, Ventas, PostgreSQL, HTTPX, FastAPI, HTML/CSS/JavaScript y pytest ya disponibles son suficientes; no se agregan dependencias, servicios, migraciones ni bases de datos. El chatbot y Ollama quedan fuera de esta change para una mejora futura: podrá reutilizar el motor de recomendaciones y consultar criterios de categoría, ciudad, fecha, horario, público destinatario y presupuesto. Se preservan los contratos, datos, concurrencia e idempotencia de la Etapa I.

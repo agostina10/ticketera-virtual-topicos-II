@@ -2,46 +2,51 @@
 
 ## Purpose
 
-Reducir tiempos de cálculo mediante Redis sin convertir la caché en una fuente de verdad para compras o disponibilidad.
+Reducir tiempos de recomposición mediante una caché local en memoria, sin convertirla en una fuente de verdad para compras, historial o disponibilidad.
 
 ## ADDED Requirements
 
 ### Requirement: Caché determinista
-El sistema MUST construir claves a partir de los parámetros normalizados de búsqueda.
+El Gateway MUST usar claves versionadas y normalizadas para el catálogo utilizado por el recomendador y para resultados personalizados, sin incluir JWT ni datos sensibles.
 
-#### Scenario: Misma búsqueda
-- **GIVEN** se repite una búsqueda con parámetros equivalentes
-- **WHEN** los datos siguen dentro del TTL
+#### Scenario: Misma recomendación
+- **GIVEN** el mismo cliente solicita el mismo límite normalizado
+- **WHEN** el resultado sigue dentro del TTL y no fue invalidado
 - **THEN** devuelve el resultado almacenado como cache hit
 
-#### Scenario: Nueva búsqueda
-- **GIVEN** no existe clave para los parámetros
+#### Scenario: Cliente diferente o clave ausente
+- **GIVEN** no existe una clave válida o solicita otro cliente
 - **WHEN** se realiza la consulta
 - **THEN** calcula el resultado y registra un cache miss
 
 ### Requirement: Expiración e invalidación
-Las recomendaciones almacenadas MUST expirar mediante TTL y invalidarse cuando corresponda.
+La caché MUST usar TTL mediante reloj monotónico, capacidad máxima e invalidación explícita. El catálogo usado por el recomendador tiene TTL de 120 segundos y las recomendaciones por cliente tienen TTL de 60 segundos.
 
 #### Scenario: TTL vencido
 - **GIVEN** el TTL terminó
-- **WHEN** se solicita la misma búsqueda
-- **THEN** vuelve a consultar datos reales y reemplaza la entrada
+- **WHEN** se solicita el mismo dato
+- **THEN** elimina o reemplaza la entrada vencida y recompone el resultado con datos de los servicios propietarios
 
-#### Scenario: Cambio de catálogo o inventario
-- **GIVEN** un evento fue creado, publicado, agotado o actualizado
-- **WHEN** ocurre la invalidación correspondiente
-- **THEN** las recomendaciones próximas no reutilizan datos obsoletos
+#### Scenario: Compra o cambio de evento canalizado por Gateway
+- **GIVEN** una compra se confirmó o Gateway publicó, editó o eliminó un evento
+- **WHEN** finaliza la operación confirmada
+- **THEN** invalida las recomendaciones pertinentes y, para cambios de evento, el catálogo local y recomendaciones dependientes
 
-### Requirement: Fallo seguro de Redis
-El servicio MUST continuar si Redis no está disponible.
+#### Scenario: Capacidad máxima
+- **GIVEN** la caché alcanzó su máximo configurado de entradas
+- **WHEN** se agrega una nueva entrada
+- **THEN** expulsa una entrada según la política documentada sin bloquear otras solicitudes
 
-#### Scenario: Redis caído
-- **GIVEN** Redis rechaza conexión o timeout
+### Requirement: Consistencia y fallo seguro
+El Gateway MUST proteger la caché frente a concurrencia y continuar con recomposición segura si la caché vence, falla o contiene datos inválidos. Historial y disponibilidad MUST NOT cachearse y una compra MUST seguir confirmándose en Ventas.
+
+#### Scenario: Entrada inválida o error interno
+- **GIVEN** una entrada de caché no puede leerse o validarse
 - **WHEN** se solicita una recomendación
-- **THEN** ejecuta el cálculo convencional y registra el fallo sin mostrarlo como compra confirmada
+- **THEN** descarta la entrada, recompone o devuelve un error explícito y no afirma una compra ni disponibilidad no confirmada
 
-### Requirement: Medición de rendimiento
-El sistema MUST registrar tiempos y estado hit, miss o sin caché.
+### Requirement: Observabilidad segura
+El Gateway MUST registrar duración y estado hit, miss, vencimiento o invalidación sin registrar JWT ni el contenido completo del historial.
 
 #### Scenario: Comparación
 - **GIVEN** existen muestras cache hit y cache miss

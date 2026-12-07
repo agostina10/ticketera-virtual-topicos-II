@@ -2,45 +2,50 @@
 
 ## Context
 
-Esta change parte del catálogo dinámico y ventas confirmado por la Etapa I. Redis y Ollama no estarán instalados ni iniciados por esta fase.
+La Etapa I ya dispone de un Gateway autenticado, Catálogo de eventos publicados y Ventas con disponibilidad e historial privado de compras. Cada microservicio conserva su propia base PostgreSQL y se comunica por HTTP. No hay cliente Redis, Redis ni Ollama entre las tecnologías disponibles, y no se los incorporará en esta etapa.
 
 ## Goals / Non-Goals
 
 **Goals:**
-- Mantener un recomendador FastAPI separado.
-- Consultar Catálogo y Ventas por HTTP.
-- Aplicar caché Redis opcional con degradación segura.
-- Integrar Ollama con Tool Calling y fallback convencional.
+- Generar recomendaciones personalizadas dentro del Gateway para clientes autenticados.
+- Inferir preferencias de categorías, ciudades y características observables a partir del historial de compras, sin formulario manual ni nueva persistencia.
+- Consultar Catálogo y Ventas por HTTP y revalidar disponibilidad antes de devolver resultados recompuestos.
+- Implementar caché local en memoria, con TTL, capacidad máxima, invalidación y seguridad frente a concurrencia.
+- Mostrar «Recomendados para vos» en el frontend conservando la estética y los enlaces actuales.
 
 **Non-Goals:**
-- Acceso directo del recomendador a bases ajenas.
-- Uso de Redis como disponibilidad de compra.
-- Compras o modificaciones realizadas por el chatbot.
-- Instalación automática de Docker, Redis u Ollama.
-- Funcionalidades de la Etapa III.
+- Crear un microservicio, puerto, base de datos o migración exclusivos de recomendaciones.
+- Acceder directamente a las bases de Catálogo o Ventas desde Gateway.
+- Persistir preferencias manuales, agregar una pantalla de preferencias o pedir criterios al cliente mediante formulario.
+- Usar la caché como fuente de verdad para disponibilidad o autorización de compra.
+- Instalar Redis, Docker, Ollama, clientes externos o cualquier dependencia nueva.
+- Implementar chatbot, Tool Calling, compras conversacionales, devoluciones, colas, búsqueda avanzada o funcionalidades de la Etapa III.
 
 ## Decisions
 
-- Crear un microservicio FastAPI independiente con clientes HTTP hacia Gateway interno, Catálogo o Ventas según el límite autorizado.
-- Normalizar parámetros y construir claves Redis versionadas con TTL corto.
-- Separar datos recomendables de confirmación de disponibilidad: una recomendación puede cachearse, pero Ventas debe confirmar antes de la compra.
-- Redis fallará hacia cálculo convencional sin bloquear la recomendación.
-- Ollama será opcional y se probará únicamente con modelos compatibles con Tool Calling.
-- Las herramientas del chatbot delegarán consultas existentes y validarán enlaces e identificadores.
-- El contexto conservará parámetros recientes con una ventana corta y sin datos sensibles.
+- El Gateway compone `GET /recomendaciones/mias`, protegido para el rol `cliente`; conserva las rutas públicas existentes y traduce fallos de Catálogo o Ventas a 503/504 explícitos.
+- Para recomponer, Gateway obtiene por HTTP el catálogo publicado, el historial propio del cliente y la disponibilidad consolidada. Catálogo sigue siendo dueño de eventos y Ventas de compras/disponibilidad.
+- El ranking excluye eventos previamente comprados, no disponibles o con fecha pasada. Otorga prioridad determinista a coincidencias de categoría y ciudad inferidas del historial; usa fecha próxima e identificador como desempates estables. Sin historial, ordena eventos elegibles por fecha próxima e identificador.
+- No se modifica PostgreSQL: las preferencias se derivan en memoria a partir de las compras consultadas. Esto evita una migración y conserva todos los datos de Etapa I.
+- La caché se implementa como una interfaz interna y una implementación en memoria del proceso Gateway, usando biblioteca estándar, bloqueo de exclusión mutua, reloj monotónico para TTL y límite máximo de entradas con expulsión determinista de la menos recientemente usada o más antigua documentada por la implementación.
+- Se cachea el catálogo publicado usado por el recomendador con TTL de 120 segundos y los resultados de recomendaciones por cliente con TTL de 60 segundos. Historial y disponibilidad no se cachean: se consultan al recomponer para minimizar recomendaciones obsoletas.
+- Las claves incluyen un prefijo de versión, tipo de dato y parámetros relevantes: la clave de recomendación incluye cliente y límite normalizado. Las entradas no incluyen JWT ni datos sensibles.
+- Gateway invalida la caché del cliente después de una compra confirmada gestionada por su ruta y vacía el catálogo/recomendaciones locales cuando publica, edita o elimina eventos mediante sus propias rutas. Como no hay eventos distribuidos entre procesos, TTL y revalidación de disponibilidad cubren cambios originados fuera del Gateway o en otra instancia.
+- La caché es una optimización: ante entrada vencida, error, corrupción, capacidad alcanzada o fallo interno, Gateway recompone el resultado sin devolver éxito ficticio. Ventas mantiene la validación atómica definitiva al comprar.
+- El frontend solo solicita recomendaciones si existe sesión de cliente; muestra tarjetas compatibles, estado vacío o error no bloqueante y no interfiere con la carga habitual del catálogo.
 
 ## Risks / Trade-offs
 
-- Redis obsoleto → TTL breve e invalidación por eventos publicados o cambios de inventario.
-- Ollama no soporta Tool Calling → fallback convencional y prueba de disponibilidad.
-- Modelo inventa resultados → restringir el prompt y exigir respuestas basadas exclusivamente en tool results.
-- APIs lentas → timeout explícito y respuestas 504 o 503.
-- Dependencias locales → Redis y Ollama permanecen no instalados; documentar comandos manuales posteriores.
+- Caché por proceso no se comparte entre varias instancias → se documenta esta limitación; una caché distribuida podrá evaluarse en una change futura sin cambiar el contrato del recomendador.
+- Un evento puede agotarse luego de ser recomendado → se revalida disponibilidad al recomponer y Ventas conserva la confirmación transaccional definitiva al comprar.
+- Cambios externos a Gateway no disparan invalidación inmediata → TTL corto del catálogo y resultados, más revalidación, reducen la ventana de obsolescencia.
+- Catálogo o Ventas lentos/no disponibles → se respetan timeouts actuales y se devuelve 503/504 sin inventar recomendaciones.
+- El historial no aporta preferencias explícitas de fecha, horario, público destinatario o presupuesto → esos criterios se reservan para una mejora futura, incluido un chatbot que reutilice este motor.
 
 ## Migration Plan
 
-No requiere migración de bases. Se agregará una aplicación separada y rutas de Gateway. Cualquier esquema futuro se preparará en migraciones sin ejecución automática.
+No requiere migración de bases ni cambios de datos. La implementación será aditiva en Gateway y frontend, reutilizando rutas y datos existentes. Las pruebas usarán exclusivamente las bases aisladas configuradas para `ticketera_gateway_test`, `ticketera_catalogo_test` y `ticketera_ventas_test`.
 
 ## Open Questions
 
-- Ninguna decisión pendiente requiere bloquear la especificación.
+- Ninguna decisión pendiente bloquea la implementación: el tamaño exacto de la caché y la política concreta de expulsión se definirán como constantes configurables documentadas, manteniendo el requisito de capacidad acotada y comportamiento determinista.

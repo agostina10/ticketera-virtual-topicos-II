@@ -2,40 +2,45 @@
 
 ## Purpose
 
-Generar recomendaciones personalizadas a partir del catálogo real y de datos de disponibilidad verificables.
+Generar recomendaciones personalizadas para clientes autenticados a partir del historial privado de compras, el catálogo publicado y la disponibilidad verificable.
 
 ## ADDED Requirements
 
-### Requirement: Recomendaciones multiatributo
-El servicio MUST considerar ciudad, categoría, preferencias, presupuesto, fecha y disponibilidad.
+### Requirement: Recomendaciones inferidas del historial
+El Gateway MUST generar recomendaciones personalizadas para un cliente autenticado infiriendo preferencias de categorías, ciudades y características observables de los eventos presentes en su historial de compras, sin requerir formulario ni persistencia manual de preferencias.
 
 #### Scenario: Recomendaciones válidas
-- **GIVEN** existen eventos publicados disponibles
-- **WHEN** el usuario solicita recomendaciones con criterios
-- **THEN** devuelve eventos que cumplen los criterios y agrega razones de coincidencia
+- **GIVEN** el cliente tiene compras previas y existen eventos publicados disponibles
+- **WHEN** solicita sus recomendaciones
+- **THEN** recibe eventos ordenados de forma determinista con una razón de coincidencia basada en el historial
 
-#### Scenario: Sin coincidencias
-- **GIVEN** ningún evento disponible cumple los criterios
-- **WHEN** se solicitan recomendaciones
-- **THEN** informa que no hay recomendaciones disponibles
+#### Scenario: Cliente sin historial
+- **GIVEN** el cliente no tiene compras previas
+- **WHEN** solicita sus recomendaciones
+- **THEN** recibe eventos publicados y disponibles próximos, ordenados por fecha e identificador
+
+### Requirement: Elegibilidad y revalidación
+El Gateway MUST excluir eventos ya comprados por el cliente, vencidos, no publicados, eliminados o sin disponibilidad, y MUST revalidar la disponibilidad mediante Ventas al recomponer resultados.
+
+#### Scenario: Evento agotado o comprado
+- **GIVEN** un evento figura en el catálogo pero está agotado o ya fue comprado por el cliente
+- **WHEN** se calculan recomendaciones
+- **THEN** el evento no aparece en la respuesta
+
+#### Scenario: Cambio de disponibilidad
+- **GIVEN** un resultado cacheado venció o fue invalidado
+- **WHEN** el Gateway recompone recomendaciones
+- **THEN** consulta disponibilidad vigente y excluye los eventos agotados
 
 ### Requirement: Consulta mediante APIs
-El microservicio MUST obtener catálogo y disponibilidad mediante APIs y MUST NOT leer bases ajenas directamente.
+El Gateway MUST obtener catálogo, historial y disponibilidad mediante las APIs de los servicios propietarios y MUST NOT leer directamente bases ajenas.
 
 #### Scenario: Catálogo disponible
 - **GIVEN** Catálogo y Ventas responden correctamente
 - **WHEN** se generan recomendaciones
-- **THEN** el resultado usa datos vigentes desde esas APIs
+- **THEN** el resultado usa eventos publicados, historial propio y disponibilidad obtenidos mediante HTTP
 
 #### Scenario: Servicio externo no disponible
 - **GIVEN** Catálogo o Ventas no responden
 - **WHEN** se solicitan recomendaciones
-- **THEN** devuelve un error explícito o un resultado vacío sin inventar eventos
-
-### Requirement: Disponibilidad efectiva
-Una recomendación MUST NOT presentarse como disponible si el inventario real está agotado.
-
-#### Scenario: Inventario agotado
-- **GIVEN** un evento tenía disponibilidad al obtener el catálogo
-- **WHEN** una consulta posterior confirma agotamiento
-- **THEN** el evento se excluye de las recomendaciones
+- **THEN** devuelve un error explícito sin inventar eventos ni afirmar disponibilidad
