@@ -4,7 +4,7 @@ import httpx
 import pytest
 from fastapi import HTTPException
 
-from gateway import recommendations
+from gateway import recommendation_cache, recommendations
 
 
 AHORA = datetime(2026, 12, 7, 12, tzinfo=timezone.utc)
@@ -40,6 +40,46 @@ def test_ranking_infiere_preferencias_y_aplica_desempates_estables():
     assert resultado[0].motivo == "Coincide con categorías y ciudades de tus compras anteriores"
 
 
+@pytest.mark.parametrize(
+    ("comprado", "candidatas", "esperados", "motivo"),
+    [
+        (
+            evento(1, categoria=" Música ", ciudad="CABA"),
+            [
+                evento(3, categoria="MÚSICA", ciudad="Rosario", fecha="2026-12-15T20:00:00"),
+                evento(2, categoria="música", ciudad="Córdoba", fecha="2026-12-15T20:00:00"),
+            ],
+            [2, 3],
+            "Coincide con categorías de tus compras anteriores",
+        ),
+        (
+            evento(1, categoria="Música", ciudad=" La   Plata "),
+            [
+                evento(3, categoria="Teatro", ciudad="LA PLATA", fecha="2026-12-15T20:00:00"),
+                evento(2, categoria="Comedia", ciudad="la plata", fecha="2026-12-15T20:00:00"),
+            ],
+            [2, 3],
+            "Coincide con ciudades de tus compras anteriores",
+        ),
+    ],
+)
+def test_ranking_normaliza_preferencias_individuales_y_desempata_por_id(
+    comprado,
+    candidatas,
+    esperados,
+    motivo,
+):
+    resultado = recommendations.rankear_recomendaciones(
+        [comprado, *candidatas],
+        [{"evento_id": 1}],
+        {"1": True, "2": True, "3": True},
+        AHORA,
+    )
+
+    assert [recomendacion.evento["id"] for recomendacion in resultado] == esperados
+    assert all(recomendacion.motivo == motivo for recomendacion in resultado)
+
+
 def test_ranking_excluye_comprados_no_publicados_agotados_vencidos_y_eventos_historicos_ausentes():
     eventos = [
         evento(1),
@@ -47,12 +87,13 @@ def test_ranking_excluye_comprados_no_publicados_agotados_vencidos_y_eventos_his
         evento(3),
         evento(4, fecha="2026-12-01T20:00:00"),
         evento(5, categoria="Teatro", ciudad="La Plata"),
+        evento(6, fecha="2026-12-07T12:00:00+00:00"),
     ]
     compras = [{"evento_id": 1}, {"evento_id": 99}]
     resultado = recommendations.rankear_recomendaciones(
         eventos,
         compras,
-        {"1": True, "2": True, "3": False, "4": True, "5": True},
+        {"1": True, "2": True, "3": False, "4": True, "5": True, "6": True},
         AHORA,
     )
 
@@ -161,3 +202,74 @@ def test_clientes_http_traducen_fallos_de_upstream(monkeypatch, error, status):
         recommendations.consultar_catalogo_publicado("http://catalogo.test")
 
     assert exception.value.status_code == status
+
+
+def test_ttl_vencidos_recomponen_con_catalogo_y_ventas_por_http(monkeypatch):
+    class Clock:
+        def __init__(self):
+            self.value = 0.0
+
+        def __call__(self):
+            return self.value
+
+    clock = Clock()
+    cache = recommendation_cache.InMemoryCache(clock=clock)
+    solicitudes = []
+
+    class Respuesta:
+        status_code = 200
+
+        def __init__(self, contenido):
+            self._contenido = contenido
+
+        def json(self):
+            return self._contenido
+
+    class Cliente:
+        def __init__(self, timeout):
+            assert timeout == 5.0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def get(self, url, headers=None, params=None):
+            solicitudes.append((url, headers, params))
+            if url.endswith("/eventos"):
+                return Respuesta({"eventos": [evento(1), evento(2, categoria="Teatro")]})
+            if url.endswith("/compras/mias"):
+                return Respuesta({"compras": [{"evento_id": 1}]})
+            return Respuesta({"disponibilidad": {"1": True, "2": True}})
+
+    monkeypatch.setattr(recommendations.httpx, "Client", Cliente)
+
+    primera = recommendations.recomponer_recomendaciones_cacheadas(
+        "http://catalogo.test",
+        "http://ventas.test",
+        "jwt-prueba",
+        42,
+        ahora=AHORA,
+        cache=cache,
+    )
+    clock.value = recommendation_cache.CATALOGO_TTL_SECONDS + 1
+    segunda = recommendations.recomponer_recomendaciones_cacheadas(
+        "http://catalogo.test",
+        "http://ventas.test",
+        "jwt-prueba",
+        42,
+        ahora=AHORA,
+        cache=cache,
+    )
+
+    assert [recomendacion.evento["id"] for recomendacion in primera] == [2]
+    assert segunda == primera
+    assert solicitudes == [
+        ("http://catalogo.test/eventos", None, None),
+        ("http://ventas.test/compras/mias", {"Authorization": "Bearer jwt-prueba"}, None),
+        ("http://ventas.test/eventos/disponibilidad", None, {"ids": [1, 2]}),
+        ("http://catalogo.test/eventos", None, None),
+        ("http://ventas.test/compras/mias", {"Authorization": "Bearer jwt-prueba"}, None),
+        ("http://ventas.test/eventos/disponibilidad", None, {"ids": [1, 2]}),
+    ]
