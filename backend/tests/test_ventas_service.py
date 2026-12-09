@@ -331,7 +331,106 @@ def test_disponibilidad_agrupada_distingue_eventos_agotados(ventas_database):
             "81": True,
             "82": False,
             "83": False,
-        }
+        },
+        "entradas_disponibles": {
+            "81": 24,
+            "82": 0,
+            "83": 0,
+        },
+    }
+
+
+def test_disponibilidad_agrupada_suma_asientos_y_zonas_vendibles(ventas_database):
+    client, _, session_factory, models = ventas_database
+
+    with session_factory.begin() as session:
+        session.add_all([
+            models.Asiento(
+                evento_id=91,
+                nombre="A1",
+                estado="disponible",
+                precio_unitario=100,
+            ),
+            models.Asiento(
+                evento_id=91,
+                nombre="A2",
+                estado="vendido",
+                precio_unitario=100,
+            ),
+            models.Asiento(
+                evento_id=91,
+                nombre="A3",
+                estado="disponible",
+                precio_unitario=None,
+            ),
+            models.Zona(
+                evento_id=91,
+                nombre="General",
+                disponibilidad_total=4,
+                disponible=2,
+                precio_unitario=120,
+            ),
+            models.Zona(
+                evento_id=91,
+                nombre="VIP",
+                disponibilidad_total=3,
+                disponible=3,
+                precio_unitario=180,
+            ),
+            models.Zona(
+                evento_id=91,
+                nombre="Sin precio",
+                disponibilidad_total=5,
+                disponible=5,
+                precio_unitario=None,
+            ),
+            models.Zona(
+                evento_id=92,
+                nombre="Agotada",
+                disponibilidad_total=2,
+                disponible=0,
+                precio_unitario=100,
+            ),
+        ])
+
+    respuesta = client.get(
+        "/eventos/disponibilidad",
+        params={"ids": [91, 92, 93]},
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json() == {
+        "disponibilidad": {"91": True, "92": False, "93": False},
+        "entradas_disponibles": {"91": 6, "92": 0, "93": 0},
+    }
+
+
+def test_disponibilidad_refleja_el_cambio_confirmado_de_inventario(ventas_database):
+    client, _, session_factory, models = ventas_database
+
+    with session_factory.begin() as session:
+        session.add(
+            models.Zona(
+                id=501,
+                evento_id=94,
+                nombre="General",
+                disponibilidad_total=2,
+                disponible=2,
+                precio_unitario=150,
+            )
+        )
+
+    antes = client.get("/eventos/disponibilidad", params={"ids": [94]})
+    with session_factory.begin() as session:
+        session.query(models.Zona).filter_by(id=501).update(
+            {models.Zona.disponible: 1}
+        )
+    despues = client.get("/eventos/disponibilidad", params={"ids": [94]})
+
+    assert antes.json()["entradas_disponibles"] == {"94": 2}
+    assert despues.json() == {
+        "disponibilidad": {"94": True},
+        "entradas_disponibles": {"94": 1},
     }
 
 

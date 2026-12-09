@@ -58,12 +58,16 @@ def obtener_disponibilidad_eventos(ids: list[int] = Query(...)):
             detail="Se requieren entre 1 y 100 identificadores de evento positivos",
         )
 
-    disponibilidad = consultar_disponibilidad_eventos(ids)
+    entradas_disponibles = consultar_disponibilidad_eventos(ids)
     return {
         "disponibilidad": {
-            str(evento_id): disponible
-            for evento_id, disponible in disponibilidad.items()
-        }
+            str(evento_id): cantidad > 0
+            for evento_id, cantidad in entradas_disponibles.items()
+        },
+        "entradas_disponibles": {
+            str(evento_id): cantidad
+            for evento_id, cantidad in entradas_disponibles.items()
+        },
     }
 
 

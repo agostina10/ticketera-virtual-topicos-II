@@ -94,7 +94,7 @@ def inferir_preferencias(
 def es_elegible(
     evento: dict[str, Any],
     eventos_comprados: set[int],
-    disponibilidad: dict[str, bool],
+    disponibilidad: dict[str, int | bool],
     ahora: datetime,
 ) -> bool:
     """Determina si un evento puede recomendarse sin asumir disponibilidad."""
@@ -106,7 +106,10 @@ def es_elegible(
         return False
     if evento_id in eventos_comprados or fecha <= ahora:
         return False
-    return disponibilidad.get(str(evento_id)) is True
+    cantidad = disponibilidad.get(str(evento_id))
+    if type(cantidad) is int:
+        return cantidad > 0
+    return cantidad is True
 
 
 def _motivo(evento: dict[str, Any], preferencias: Preferencias) -> tuple[int, str]:
@@ -127,7 +130,7 @@ def _motivo(evento: dict[str, Any], preferencias: Preferencias) -> tuple[int, st
 def rankear_recomendaciones(
     eventos_publicados: list[dict[str, Any]],
     compras: list[dict[str, Any]],
-    disponibilidad: dict[str, bool],
+    disponibilidad: dict[str, int | bool],
     ahora: datetime | None = None,
 ) -> list[Recomendacion]:
     """Filtra y ordena recomendaciones de modo estable, sin I/O ni estado global."""
@@ -153,7 +156,10 @@ def rankear_recomendaciones(
         fecha = _fecha_evento(evento["fecha"])
         puntaje, motivo = _motivo(evento, preferencias)
         evento_recomendado = dict(evento)
-        evento_recomendado["disponible"] = disponibilidad[str(evento["id"])]
+        cantidad = disponibilidad[str(evento["id"])]
+        evento_recomendado["disponible"] = cantidad > 0
+        if type(cantidad) is int and not isinstance(cantidad, bool):
+            evento_recomendado["entradas_disponibles"] = cantidad
         candidatas.append((-puntaje, fecha, evento["id"], evento_recomendado, motivo))
 
     candidatas.sort(key=lambda candidata: candidata[:3])
@@ -266,7 +272,7 @@ def consultar_historial_propio(ventas_url: str, token: str) -> list[dict[str, An
 def consultar_disponibilidad_consolidada(
     ventas_url: str,
     evento_ids: list[int],
-) -> dict[str, bool]:
+) -> dict[str, int]:
     if not evento_ids:
         return {}
     with httpx.Client(timeout=HTTP_TIMEOUT_SECONDS) as cliente:
@@ -277,11 +283,18 @@ def consultar_disponibilidad_consolidada(
             params={"ids": evento_ids},
         )
     disponibilidad = contenido.get("disponibilidad")
-    if not isinstance(disponibilidad, dict):
+    entradas_disponibles = contenido.get("entradas_disponibles")
+    if not isinstance(disponibilidad, dict) or not isinstance(entradas_disponibles, dict):
         raise HTTPException(503, "El servicio de Ventas devolvió disponibilidad inválida")
-    if any(type(disponibilidad.get(str(evento_id))) is not bool for evento_id in evento_ids):
+    if any(
+        type(disponibilidad.get(str(evento_id))) is not bool
+        or type(entradas_disponibles.get(str(evento_id))) is not int
+        or entradas_disponibles[str(evento_id)] < 0
+        or disponibilidad[str(evento_id)] is not (entradas_disponibles[str(evento_id)] > 0)
+        for evento_id in evento_ids
+    ):
         raise HTTPException(503, "Ventas no devolvió la disponibilidad de todos los eventos")
-    return disponibilidad
+    return entradas_disponibles
 
 
 def recomponer_recomendaciones(
@@ -382,7 +395,10 @@ def _revalidar_recomendaciones(
         if not es_elegible(evento, eventos_comprados, disponibilidad, instante):
             continue
         evento_revalidado = dict(evento)
-        evento_revalidado["disponible"] = disponibilidad[str(evento["id"])]
+        cantidad = disponibilidad[str(evento["id"])]
+        evento_revalidado["disponible"] = cantidad > 0
+        if type(cantidad) is int:
+            evento_revalidado["entradas_disponibles"] = cantidad
         resultado.append(
             Recomendacion(evento=evento_revalidado, motivo=recomendacion.motivo)
         )

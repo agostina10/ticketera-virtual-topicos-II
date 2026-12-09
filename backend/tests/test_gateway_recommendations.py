@@ -160,7 +160,10 @@ def test_clientes_http_reutilizan_contratos_y_reenvian_jwt(monkeypatch):
                 return Respuesta({"eventos": [evento(1), evento(2, categoria="Teatro")]})
             if url.endswith("/compras/mias"):
                 return Respuesta({"compras": [{"evento_id": 1}]})
-            return Respuesta({"disponibilidad": {"1": True, "2": True}})
+            return Respuesta({
+                "disponibilidad": {"1": True, "2": True},
+                "entradas_disponibles": {"1": 4, "2": 2},
+            })
 
     monkeypatch.setattr(recommendations.httpx, "Client", Cliente)
     resultado = recommendations.recomponer_recomendaciones(
@@ -241,7 +244,10 @@ def test_ttl_vencidos_recomponen_con_catalogo_y_ventas_por_http(monkeypatch):
                 return Respuesta({"eventos": [evento(1), evento(2, categoria="Teatro")]})
             if url.endswith("/compras/mias"):
                 return Respuesta({"compras": [{"evento_id": 1}]})
-            return Respuesta({"disponibilidad": {"1": True, "2": True}})
+            return Respuesta({
+                "disponibilidad": {"1": True, "2": True},
+                "entradas_disponibles": {"1": 4, "2": 2},
+            })
 
     monkeypatch.setattr(recommendations.httpx, "Client", Cliente)
 

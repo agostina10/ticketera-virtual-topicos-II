@@ -146,7 +146,7 @@ def test_cache_hit_revalida_historial_y_disponibilidad(monkeypatch):
     monkeypatch.setattr(
         recommendations,
         "consultar_disponibilidad_consolidada",
-        lambda _url, ids: llamadas.append(("disponibilidad", ids)) or {"71": False},
+        lambda _url, ids: llamadas.append(("disponibilidad", ids)) or {"71": 0},
     )
 
     resultado = recommendations.recomponer_recomendaciones_cacheadas(
@@ -183,7 +183,7 @@ def test_cache_hit_expone_disponibilidad_vigente_para_la_etiqueta(monkeypatch):
     monkeypatch.setattr(
         recommendations,
         "consultar_disponibilidad_consolidada",
-        lambda *_: {"71": True},
+        lambda *_: {"71": 2},
     )
 
     resultado = recommendations.recomponer_recomendaciones_cacheadas(
@@ -197,6 +197,7 @@ def test_cache_hit_expone_disponibilidad_vigente_para_la_etiqueta(monkeypatch):
 
     assert len(resultado) == 1
     assert resultado[0].evento["disponible"] is True
+    assert resultado[0].evento["entradas_disponibles"] == 2
 
 
 def test_frontend_eventos_contiene_secciones_y_carga_no_bloqueante():
@@ -209,6 +210,16 @@ def test_frontend_eventos_contiene_secciones_y_carga_no_bloqueante():
     assert "Descubrí eventos seleccionados según tus intereses." in contenido
     assert "Todos los eventos" in contenido
     assert "recomendaciones/mias" in contenido
-    assert 'evento.disponible ? "Entradas disponibles" : "Entradas agotadas"' in contenido
+    assert "function badgeDisponibilidad(cantidad)" in contenido
+    assert "Entradas disponibles" in contenido
+    assert "¡Últimas ${cantidad} entradas!" in contenido
+    assert "¡Última entrada!" in contenido
+    assert "Entradas agotadas" in contenido
+    assert "availability-available" in contenido
+    assert "availability-low" in contenido
+    assert "availability-sold-out" in contenido
+    assert "badgeDisponibilidad(evento.entradas_disponibles)" in contenido
+    assert "Number.isInteger(evento.entradas_disponibles)" in contenido
+    assert "evento.disponible !== (evento.entradas_disponibles > 0)" in contenido
     assert "cargarRecomendaciones();" in contenido
     assert "cargarEventos();" in contenido

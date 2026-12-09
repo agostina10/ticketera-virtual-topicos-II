@@ -98,7 +98,7 @@ def test_recomposicion_cacheada_no_cachea_historial_ni_disponibilidad(monkeypatc
     monkeypatch.setattr(
         recommendations,
         "consultar_disponibilidad_consolidada",
-        lambda _url, ids: llamadas.append(("disponibilidad", ids)) or {str(evento_id): True for evento_id in ids},
+        lambda _url, ids: llamadas.append(("disponibilidad", ids)) or {str(evento_id): 3 for evento_id in ids},
     )
 
     primera = recommendations.recomponer_recomendaciones_cacheadas(
@@ -150,7 +150,7 @@ def test_cache_fallida_o_corrupta_se_descarta_y_recompone(monkeypatch):
     monkeypatch.setattr(
         recommendations,
         "consultar_disponibilidad_consolidada",
-        lambda _url, ids: llamadas.append("disponibilidad") or {str(evento_id): True for evento_id in ids},
+        lambda _url, ids: llamadas.append("disponibilidad") or {str(evento_id): 3 for evento_id in ids},
     )
 
     resultado = recommendations.recomponer_recomendaciones_cacheadas(

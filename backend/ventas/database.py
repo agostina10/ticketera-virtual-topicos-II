@@ -1,7 +1,7 @@
 import os
 from decimal import Decimal
 
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.exc import IntegrityError
@@ -266,27 +266,30 @@ def consultar_disponibilidad_eventos(evento_ids):
         return {}
 
     with SessionLocal() as session:
-        eventos_con_asientos = set(session.scalars(
-            select(Asiento.evento_id)
+        asientos_por_evento = dict(session.execute(
+            select(Asiento.evento_id, func.count(Asiento.id))
             .where(
                 Asiento.evento_id.in_(ids),
                 Asiento.estado == "disponible",
                 Asiento.precio_unitario.is_not(None),
+                Asiento.precio_unitario > 0,
             )
-            .distinct()
+            .group_by(Asiento.evento_id)
         ).all())
-        eventos_con_zonas = set(session.scalars(
-            select(Zona.evento_id)
+        zonas_por_evento = dict(session.execute(
+            select(Zona.evento_id, func.sum(Zona.disponible))
             .where(
                 Zona.evento_id.in_(ids),
                 Zona.disponible > 0,
                 Zona.precio_unitario.is_not(None),
+                Zona.precio_unitario > 0,
             )
-            .distinct()
+            .group_by(Zona.evento_id)
         ).all())
 
     return {
-        evento_id: evento_id in eventos_con_asientos or evento_id in eventos_con_zonas
+        evento_id: int(asientos_por_evento.get(evento_id, 0))
+        + int(zonas_por_evento.get(evento_id, 0))
         for evento_id in ids
     }
 

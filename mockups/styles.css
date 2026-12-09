@@ -378,6 +378,21 @@ button.button:disabled {
   color: #865a13;
 }
 
+.pill.availability-available {
+  background: var(--mint);
+  color: var(--brand-dark);
+}
+
+.pill.availability-low {
+  background: #fff0d4;
+  color: #865a13;
+}
+
+.pill.availability-sold-out {
+  background: #fde4de;
+  color: #a03f2d;
+}
+
 .pill::before {
   width: 6px;
   height: 6px;

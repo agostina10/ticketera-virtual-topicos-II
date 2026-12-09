@@ -172,7 +172,10 @@ def test_listado_de_eventos_se_enruta_y_conserva_el_contrato(
             solicitudes.append((url, params))
             if url == "http://catalogo.test/eventos":
                 return FakeResponse(200, contenido)
-            return FakeResponse(200, {"disponibilidad": {"71": True}})
+            return FakeResponse(200, {
+                "disponibilidad": {"71": True},
+                "entradas_disponibles": {"71": 6},
+            })
 
     monkeypatch.setattr(module.httpx, "Client", FakeClient)
 
@@ -181,12 +184,47 @@ def test_listado_de_eventos_se_enruta_y_conserva_el_contrato(
     assert respuesta.status_code == 200
     assert respuesta.json() == {
         "total": 1,
-        "eventos": [{"id": 71, "nombre": "Concierto", "disponible": True}],
+        "eventos": [{
+            "id": 71,
+            "nombre": "Concierto",
+            "disponible": True,
+            "entradas_disponibles": 6,
+        }],
     }
     assert solicitudes == [
         ("http://catalogo.test/eventos", None),
         ("http://ventas.test/eventos/disponibilidad", {"ids": [71]}),
     ]
+
+
+@pytest.mark.parametrize("inventario", [
+    {"disponibilidad": {"71": True}},
+    {"disponibilidad": {"71": True}, "entradas_disponibles": {"71": -1}},
+    {"disponibilidad": {"71": False}, "entradas_disponibles": {"71": 1}},
+])
+def test_listado_rechaza_cantidades_de_ventas_invalidas(gateway, monkeypatch, inventario):
+    client, module = gateway
+
+    class Cliente:
+        def __init__(self, timeout):
+            assert timeout == 5.0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def get(self, url, params=None):
+            if url == "http://catalogo.test/eventos":
+                return FakeResponse(200, {"total": 1, "eventos": [{"id": 71}]})
+            return FakeResponse(200, inventario)
+
+    monkeypatch.setattr(module.httpx, "Client", Cliente)
+
+    respuesta = client.get("/eventos")
+
+    assert respuesta.status_code == 503
 
 
 def test_gateway_reenvia_compra_agrupada_a_ventas(gateway, monkeypatch):

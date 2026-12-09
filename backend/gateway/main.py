@@ -470,15 +470,29 @@ def listar_eventos(
                 params={"ids": ids},
             )
         respuesta_inventario.raise_for_status()
-        disponibilidad = respuesta_inventario.json().get("disponibilidad")
-        if not isinstance(disponibilidad, dict):
+        inventario = respuesta_inventario.json()
+        disponibilidad = inventario.get("disponibilidad")
+        entradas_disponibles = inventario.get("entradas_disponibles")
+        if (
+            not isinstance(inventario, dict)
+            or not isinstance(disponibilidad, dict)
+            or not isinstance(entradas_disponibles, dict)
+        ):
             raise ValueError("Ventas devolvió una disponibilidad inválida")
 
         for evento in eventos:
             clave = str(evento["id"])
-            if not isinstance(disponibilidad.get(clave), bool):
+            cantidad = entradas_disponibles.get(clave)
+            disponible = disponibilidad.get(clave)
+            if (
+                type(cantidad) is not int
+                or cantidad < 0
+                or type(disponible) is not bool
+                or disponible is not (cantidad > 0)
+            ):
                 raise ValueError("Ventas no devolvió la disponibilidad de todos los eventos")
-            evento["disponible"] = disponibilidad[clave]
+            evento["disponible"] = disponible
+            evento["entradas_disponibles"] = cantidad
 
         return contenido
 
