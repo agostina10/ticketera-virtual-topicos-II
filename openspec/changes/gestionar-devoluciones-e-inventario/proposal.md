@@ -13,7 +13,8 @@ El requisito obligatorio RF05 exige devoluciones controladas. Hoy una compra con
 - Evitar solicitudes duplicadas, decisiones administrativas repetidas y liberaciones duplicadas mediante estados, restricciones, transacciones e idempotencia.
 - Reemplazar la restricción que impide reutilizar permanentemente un asiento vendido por una regla que preserve la venta histórica y permita revenderlo solamente después de una devolución aprobada.
 - Integrar la restauración con las consultas de disponibilidad dinámica y con la invalidación/revalidación de recomendaciones.
-- Proponer una política temporal de elegibilidad, pendiente de aprobación funcional.
+- Admitir solicitudes hasta 24 horas antes del inicio del evento, sin límite adicional desde la compra.
+- Permitir devoluciones totales o parciales de operaciones agrupadas, calculando el reintegro simulado sobre el precio original de cada entrada seleccionada.
 
 ## Capabilities
 
@@ -30,4 +31,4 @@ El requisito obligatorio RF05 exige devoluciones controladas. Hoy una compra con
 
 ## Impact
 
-La implementación futura afectará Gateway, Ventas, historial y recomendaciones; requerirá migraciones nuevas y pruebas de concurrencia, pero este change no modifica código, bases de datos ni migraciones. La política temporal propuesta debe aprobarse antes de implementar para evitar reglas de devolución inesperadas.
+La implementación afecta Gateway, Ventas, historial y recomendaciones; requiere migraciones nuevas, preservación de compras históricas y pruebas de concurrencia exclusivamente sobre bases aisladas. Mantiene trazabilidad con RF05 y no incluye pagos reales, colas de venta, gestión de usuarios ni chatbot.

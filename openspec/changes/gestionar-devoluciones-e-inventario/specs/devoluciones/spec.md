@@ -28,16 +28,31 @@ El sistema MUST permitir que solo un administrador apruebe o rechace una solicit
 - **WHEN** un administrador intenta decidir una solicitud ya resuelta
 - **THEN** el sistema rechaza la operación y conserva la decisión original
 
-### Requirement: Elegibilidad temporal propuesta
-El sistema MUST aplicar una política de elegibilidad configurable; la propuesta inicial es admitir solicitudes hasta 72 horas desde la compra y hasta 24 horas antes del inicio del evento.
+### Requirement: Elegibilidad temporal de devolución
+El sistema MUST admitir una solicitud cuando falten 24 horas o más para el inicio del evento. El sistema MUST rechazarla cuando falten menos de 24 horas y MUST normalizar fechas con zona horaria a UTC antes de comparar. No MUST aplicar un límite adicional basado en la fecha de compra.
 
-#### Scenario: Solicitud dentro de la ventana propuesta
-- **WHEN** la compra tiene menos de 72 horas y el evento inicia dentro de más de 24 horas
-- **THEN** la solicitud es elegible según la política propuesta
+#### Scenario: Solicitud dentro de plazo
+- **WHEN** faltan 24 horas o más para el inicio del evento
+- **THEN** la solicitud es elegible sin considerar la antigüedad de la compra
 
-#### Scenario: Solicitud fuera de la ventana propuesta
-- **WHEN** vence cualquiera de los límites temporales configurados
+#### Scenario: Solicitud fuera de plazo
+- **WHEN** faltan menos de 24 horas para el inicio del evento
 - **THEN** el sistema rechaza la solicitud e informa que no es elegible
+
+#### Scenario: Límite exacto de 24 horas
+- **WHEN** faltan exactamente 24 horas para el inicio del evento
+- **THEN** el sistema admite la solicitud
+
+### Requirement: Devolución total o parcial auditable
+El sistema MUST permitir que el cliente seleccione una o varias entradas propias de una compra agrupada. El motivo de solicitud MUST ser obligatorio y el reintegro simulado MUST ser el 100 % de los precios originalmente pagados por las entradas seleccionadas.
+
+#### Scenario: Devolución parcial de compra agrupada
+- **WHEN** el cliente selecciona solo algunas entradas elegibles de una operación propia
+- **THEN** el sistema conserva todas las compras históricas y crea una devolución pendiente solo para las entradas seleccionadas
+
+#### Scenario: Solicitud duplicada sobre una entrada
+- **WHEN** una entrada ya pertenece a una devolución pendiente o aprobada
+- **THEN** el sistema rechaza una nueva solicitud sobre esa entrada sin modificar inventario
 
 ### Requirement: Historial de devolución
 El sistema MUST conservar la compra original y mostrar al cliente el estado y detalle de sus devoluciones asociadas.

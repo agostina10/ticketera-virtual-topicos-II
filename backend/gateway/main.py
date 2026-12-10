@@ -13,6 +13,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.autenticacion import requerir_roles, validar_rol
 from app.compras import SolicitudCompraAgrupada
+from app.devoluciones import DecisionDevolucion, SolicitudDevolucion
 from app.eventos import ActualizarEvento, CrearEvento
 from app.http_logging import install_http_request_logging
 from app.usuarios import (
@@ -759,6 +760,84 @@ def consultar_mis_compras(
         raise HTTPException(status_code=error.response.status_code, detail="No se pudo consultar el historial")
     except (httpx.RequestError, ValueError):
         raise HTTPException(status_code=503, detail="El servicio de Ventas no está disponible")
+
+
+@app.post(
+    "/devoluciones",
+    status_code=201,
+    dependencies=[Depends(requerir_roles("cliente"))],
+)
+def solicitar_devolucion(
+    solicitud: SolicitudDevolucion,
+    credenciales: HTTPAuthorizationCredentials = Depends(autenticacion_bearer),
+):
+    respuesta = _solicitar_servicio(
+        "POST",
+        f"{VENTAS_URL.rstrip('/')}/devoluciones",
+        credenciales.credentials,
+        solicitud.model_dump(),
+    )
+    _validar_respuesta_servicio(respuesta, "Ventas", (200, 201))
+    return JSONResponse(
+        status_code=respuesta.status_code,
+        content=_leer_respuesta_json(respuesta, "Ventas"),
+    )
+
+
+@app.get("/devoluciones/mias")
+def consultar_mis_devoluciones(
+    usuario=Depends(requerir_roles("cliente")),
+    credenciales: HTTPAuthorizationCredentials = Depends(autenticacion_bearer),
+):
+    _ = usuario
+    respuesta = _solicitar_servicio(
+        "GET",
+        f"{VENTAS_URL.rstrip('/')}/devoluciones/mias",
+        credenciales.credentials,
+    )
+    _validar_respuesta_servicio(respuesta, "Ventas", (200,))
+    return _leer_respuesta_json(respuesta, "Ventas")
+
+
+@app.get("/administrador/devoluciones")
+def consultar_devoluciones_administrativas(
+    usuario=Depends(requerir_roles("administrador")),
+    credenciales: HTTPAuthorizationCredentials = Depends(autenticacion_bearer),
+):
+    _ = usuario
+    respuesta = _solicitar_servicio(
+        "GET",
+        f"{VENTAS_URL.rstrip('/')}/administrador/devoluciones",
+        credenciales.credentials,
+    )
+    _validar_respuesta_servicio(respuesta, "Ventas", (200,))
+    return _leer_respuesta_json(respuesta, "Ventas")
+
+
+@app.patch("/administrador/devoluciones/{devolucion_id}")
+def decidir_devolucion_administrativa(
+    solicitud: DecisionDevolucion,
+    devolucion_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("administrador")),
+    credenciales: HTTPAuthorizationCredentials = Depends(autenticacion_bearer),
+):
+    _ = usuario
+    respuesta = _solicitar_servicio(
+        "PATCH",
+        f"{VENTAS_URL.rstrip('/')}/administrador/devoluciones/{devolucion_id}",
+        credenciales.credentials,
+        solicitud.model_dump(),
+    )
+    _validar_respuesta_servicio(respuesta, "Ventas", (200,))
+    contenido = _leer_respuesta_json(respuesta, "Ventas")
+    devolucion = contenido.get("devolucion")
+    if (
+        solicitud.decision == "aprobada"
+        and isinstance(devolucion, dict)
+        and type(devolucion.get("cliente_id")) is int
+    ):
+        invalidar_recomendaciones_cliente(devolucion["cliente_id"])
+    return contenido
 
 
 @app.get("/recomendaciones/mias")

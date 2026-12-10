@@ -3,7 +3,8 @@ import importlib
 import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from threading import Barrier
 from uuid import uuid4
 
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy import func, select, text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -237,6 +239,33 @@ def ventas_postgresql(ventas, monkeypatch):
             ).scalar_one() is not None
         with test_engine.begin() as connection:
             for evento_id in eventos_creados:
+                devoluciones_table_exists = connection.execute(
+                    text("SELECT to_regclass('public.devoluciones')")
+                ).scalar_one() is not None
+                if devoluciones_table_exists:
+                    connection.execute(
+                        text("""
+                            DELETE FROM devoluciones_compras
+                            WHERE devolucion_id IN (
+                                SELECT id FROM devoluciones
+                                WHERE cliente_id IN (
+                                    SELECT cliente_id FROM compras
+                                    WHERE evento_id = :evento_id
+                                )
+                            )
+                        """),
+                        {"evento_id": evento_id},
+                    )
+                    connection.execute(
+                        text("""
+                            DELETE FROM devoluciones
+                            WHERE cliente_id IN (
+                                SELECT cliente_id FROM compras
+                                WHERE evento_id = :evento_id
+                            )
+                        """),
+                        {"evento_id": evento_id},
+                    )
                 connection.execute(
                     text("DELETE FROM compras WHERE evento_id = :evento_id"),
                     {"evento_id": evento_id},
@@ -275,6 +304,290 @@ def comprar(client, token, body=None):
             "asiento_id": 25,
         },
     )
+
+
+def crear_compra_activa(session, models, *, compra_id, operacion_id, evento_id,
+                         cliente_id, tipo, asiento_id=None, zona_id=None, precio=100,
+                         crear_operacion=True):
+    operacion = None
+    if crear_operacion:
+        operacion = models.OperacionCompra(
+            id=operacion_id,
+            evento_id=evento_id,
+            cliente_id=cliente_id,
+            operation_id=f"compra-{operacion_id}",
+            payload_hash=f"hash-{operacion_id}",
+            total=precio,
+            creada_en=datetime(2027, 1, 1, tzinfo=timezone.utc),
+        )
+    compra = models.Compra(
+        id=compra_id,
+        evento_id=evento_id,
+        cliente_id=cliente_id,
+        tipo=tipo,
+        asiento_id=asiento_id,
+        zona_id=zona_id,
+        operacion_id=operacion_id,
+        operation_id=f"compra-{operacion_id}",
+        precio_unitario=precio,
+        activa=True,
+    )
+    if operacion is not None:
+        session.add(operacion)
+    session.add(compra)
+    return compra
+
+
+def solicitar_devolucion(client, token, operation_id, compra_ids, motivo="Cambio de planes"):
+    return client.post(
+        "/devoluciones",
+        headers={"Authorization": f"Bearer {token}"},
+        json={
+            "operation_id": operation_id,
+            "compra_ids": compra_ids,
+            "motivo": motivo,
+        },
+    )
+
+
+def test_solicitud_devolucion_parcial_en_plazo_y_sin_liberar_inventario(
+    ventas_database,
+    monkeypatch,
+):
+    client, main, session_factory, models = ventas_database
+    ahora = datetime(2027, 1, 1, 12, tzinfo=timezone.utc)
+    monkeypatch.setattr(main, "obtener_inicio_evento", lambda _: ahora + timedelta(hours=25))
+    with session_factory.begin() as session:
+        session.add_all([
+            models.Asiento(id=1001, evento_id=100, nombre="A1", estado="vendido", precio_unitario=100),
+            models.Asiento(id=1002, evento_id=100, nombre="A2", estado="vendido", precio_unitario=150),
+        ])
+        crear_compra_activa(session, models, compra_id=1001, operacion_id=100, evento_id=100, cliente_id=42, tipo="numerada", asiento_id=1001, precio=100)
+        crear_compra_activa(session, models, compra_id=1002, operacion_id=100, evento_id=100, cliente_id=42, tipo="numerada", asiento_id=1002, precio=150, crear_operacion=False)
+
+    respuesta = solicitar_devolucion(client, crear_token(), "dev-parcial", [1001])
+
+    assert respuesta.status_code == 201
+    assert respuesta.json()["devolucion"]["estado"] == "pendiente"
+    with session_factory() as session:
+        assert session.get(models.Compra, 1001).activa is True
+        assert session.get(models.Asiento, 1001).estado == "vendido"
+        assert session.get(models.Compra, 1002).activa is True
+
+
+def test_solicitud_devolucion_admite_el_limite_exacto_de_24_horas(
+    ventas_database,
+):
+    _, _, session_factory, models = ventas_database
+    database = importlib.import_module("ventas.database")
+    ahora = datetime(2027, 1, 1, 12, tzinfo=timezone.utc)
+    with session_factory.begin() as session:
+        session.add(models.Asiento(id=1005, evento_id=1005, nombre="A1", estado="vendido", precio_unitario=100))
+        crear_compra_activa(session, models, compra_id=1005, operacion_id=1005, evento_id=1005, cliente_id=42, tipo="numerada", asiento_id=1005)
+
+    estado, devolucion = database.solicitar_devolucion(
+        42,
+        "dev-limite-exacto",
+        [1005],
+        "Cambio de planes",
+        ahora + timedelta(hours=24),
+        ahora=ahora,
+    )
+
+    assert estado == "creada"
+    assert devolucion["estado"] == "pendiente"
+
+
+def test_solicitud_devolucion_rechaza_solo_si_faltan_menos_de_24_horas(
+    ventas_database,
+    monkeypatch,
+):
+    client, main, session_factory, models = ventas_database
+    with session_factory.begin() as session:
+        session.add(models.Asiento(id=1011, evento_id=101, nombre="A1", estado="vendido", precio_unitario=100))
+        crear_compra_activa(session, models, compra_id=1011, operacion_id=101, evento_id=101, cliente_id=42, tipo="numerada", asiento_id=1011)
+    monkeypatch.setattr(
+        main,
+        "obtener_inicio_evento",
+        lambda _: datetime.now(timezone.utc) + timedelta(hours=23, minutes=59),
+    )
+
+    respuesta = solicitar_devolucion(client, crear_token(), "dev-fuera-plazo", [1011])
+
+    assert respuesta.status_code == 409
+    assert "24 horas" in respuesta.json()["detail"]
+
+
+def test_solicitud_devolucion_rechaza_compra_ajena_y_duplicada(
+    ventas_database,
+    monkeypatch,
+):
+    client, main, session_factory, models = ventas_database
+    monkeypatch.setattr(main, "obtener_inicio_evento", lambda _: datetime.now(timezone.utc) + timedelta(days=2))
+    with session_factory.begin() as session:
+        session.add(models.Asiento(id=1021, evento_id=102, nombre="A1", estado="vendido", precio_unitario=100))
+        crear_compra_activa(session, models, compra_id=1021, operacion_id=102, evento_id=102, cliente_id=42, tipo="numerada", asiento_id=1021)
+
+    ajena = solicitar_devolucion(client, crear_token("cliente", 99), "dev-ajena", [1021])
+    primera = solicitar_devolucion(client, crear_token(), "dev-duplicada-1", [1021])
+    duplicada = solicitar_devolucion(client, crear_token(), "dev-duplicada-2", [1021])
+
+    assert ajena.status_code == 409
+    assert primera.status_code == 201
+    assert duplicada.status_code == 409
+
+
+def test_administrador_aprueba_restaura_asiento_y_reintegro_historico(
+    ventas_database,
+    monkeypatch,
+):
+    client, main, session_factory, models = ventas_database
+    monkeypatch.setattr(main, "obtener_inicio_evento", lambda _: datetime.now(timezone.utc) + timedelta(days=2))
+    with session_factory.begin() as session:
+        session.add(models.Asiento(id=1031, evento_id=103, nombre="A1", estado="vendido", precio_unitario=300))
+        crear_compra_activa(session, models, compra_id=1031, operacion_id=103, evento_id=103, cliente_id=42, tipo="numerada", asiento_id=1031, precio=123.45)
+    solicitud = solicitar_devolucion(client, crear_token(), "dev-aprobar", [1031])
+    devolucion_id = solicitud.json()["devolucion"]["id"]
+
+    respuesta = client.patch(
+        f"/administrador/devoluciones/{devolucion_id}",
+        headers={"Authorization": f"Bearer {crear_token('administrador', 7)}"},
+        json={"decision": "aprobada", "motivo": "Aprobada"},
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["devolucion"]["reintegro_simulado"] == 123.45
+    with session_factory() as session:
+        assert session.get(models.Compra, 1031).activa is False
+        assert session.get(models.Asiento, 1031).estado == "disponible"
+        assert session.get(models.Devolucion, devolucion_id).administrador_id == 7
+
+
+def test_administrador_rechaza_sin_modificar_inventario_ni_reintegro(
+    ventas_database,
+    monkeypatch,
+):
+    client, main, session_factory, models = ventas_database
+    monkeypatch.setattr(main, "obtener_inicio_evento", lambda _: datetime.now(timezone.utc) + timedelta(days=2))
+    with session_factory.begin() as session:
+        session.add(models.Zona(id=1041, evento_id=104, nombre="General", disponibilidad_total=3, disponible=2, precio_unitario=80))
+        crear_compra_activa(session, models, compra_id=1041, operacion_id=104, evento_id=104, cliente_id=42, tipo="no_numerada", zona_id=1041, precio=80)
+    solicitud = solicitar_devolucion(client, crear_token(), "dev-rechazar", [1041])
+    devolucion_id = solicitud.json()["devolucion"]["id"]
+
+    respuesta = client.patch(
+        f"/administrador/devoluciones/{devolucion_id}",
+        headers={"Authorization": f"Bearer {crear_token('administrador', 7)}"},
+        json={"decision": "rechazada", "motivo": "No corresponde"},
+    )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["devolucion"]["reintegro_simulado"] is None
+    with session_factory() as session:
+        assert session.get(models.Compra, 1041).activa is True
+        assert session.get(models.Zona, 1041).disponible == 2
+
+
+def test_aprobacion_repetida_es_rechazada_sin_doble_liberacion(
+    ventas_database,
+    monkeypatch,
+):
+    client, main, session_factory, models = ventas_database
+    monkeypatch.setattr(main, "obtener_inicio_evento", lambda _: datetime.now(timezone.utc) + timedelta(days=2))
+    with session_factory.begin() as session:
+        session.add(models.Zona(id=1051, evento_id=105, nombre="General", disponibilidad_total=2, disponible=1, precio_unitario=80))
+        crear_compra_activa(session, models, compra_id=1051, operacion_id=105, evento_id=105, cliente_id=42, tipo="no_numerada", zona_id=1051, precio=80)
+    devolucion_id = solicitar_devolucion(client, crear_token(), "dev-unica", [1051]).json()["devolucion"]["id"]
+    headers = {"Authorization": f"Bearer {crear_token('administrador', 7)}"}
+    primera = client.patch(f"/administrador/devoluciones/{devolucion_id}", headers=headers, json={"decision": "aprobada", "motivo": "OK"})
+    segunda = client.patch(f"/administrador/devoluciones/{devolucion_id}", headers=headers, json={"decision": "aprobada", "motivo": "OK"})
+
+    assert primera.status_code == 200
+    assert segunda.status_code == 409
+    with session_factory() as session:
+        assert session.get(models.Zona, 1051).disponible == 2
+
+
+def test_aprobacion_revierte_toda_la_restauracion_si_una_entrada_falla(
+    ventas_database,
+    monkeypatch,
+):
+    client, main, session_factory, models = ventas_database
+    monkeypatch.setattr(main, "obtener_inicio_evento", lambda _: datetime.now(timezone.utc) + timedelta(days=2))
+    with session_factory.begin() as session:
+        session.add_all([
+            models.Zona(id=1061, evento_id=106, nombre="General", disponibilidad_total=2, disponible=1, precio_unitario=80),
+            models.Asiento(id=1062, evento_id=106, nombre="A1", estado="disponible", precio_unitario=100),
+        ])
+        crear_compra_activa(session, models, compra_id=1061, operacion_id=106, evento_id=106, cliente_id=42, tipo="no_numerada", zona_id=1061, precio=80)
+        crear_compra_activa(session, models, compra_id=1062, operacion_id=106, evento_id=106, cliente_id=42, tipo="numerada", asiento_id=1062, precio=100, crear_operacion=False)
+    devolucion_id = solicitar_devolucion(client, crear_token(), "dev-rollback", [1061, 1062]).json()["devolucion"]["id"]
+
+    respuesta = client.patch(
+        f"/administrador/devoluciones/{devolucion_id}",
+        headers={"Authorization": f"Bearer {crear_token('administrador', 7)}"},
+        json={"decision": "aprobada", "motivo": "OK"},
+    )
+
+    assert respuesta.status_code == 409
+    with session_factory() as session:
+        assert session.get(models.Zona, 1061).disponible == 1
+        assert session.get(models.Compra, 1061).activa is True
+        assert session.get(models.Devolucion, devolucion_id).estado == "pendiente"
+
+
+def test_historial_privado_muestra_devolucion_parcial_por_entrada(
+    ventas_database,
+    monkeypatch,
+):
+    client, main, session_factory, models = ventas_database
+    monkeypatch.setattr(main, "obtener_inicio_evento", lambda _: datetime.now(timezone.utc) + timedelta(days=2))
+    with session_factory.begin() as session:
+        session.add_all([
+            models.Asiento(id=1071, evento_id=107, nombre="A1", estado="vendido", fila="A", posicion=1, precio_unitario=100),
+            models.Asiento(id=1072, evento_id=107, nombre="A2", estado="vendido", fila="A", posicion=2, precio_unitario=150),
+        ])
+        crear_compra_activa(session, models, compra_id=1071, operacion_id=107, evento_id=107, cliente_id=42, tipo="numerada", asiento_id=1071, precio=100)
+        crear_compra_activa(session, models, compra_id=1072, operacion_id=107, evento_id=107, cliente_id=42, tipo="numerada", asiento_id=1072, precio=150, crear_operacion=False)
+    solicitud = solicitar_devolucion(client, crear_token(), "dev-historial", [1071])
+    devolucion_id = solicitud.json()["devolucion"]["id"]
+    client.patch(
+        f"/administrador/devoluciones/{devolucion_id}",
+        headers={"Authorization": f"Bearer {crear_token('administrador', 7)}"},
+        json={"decision": "aprobada", "motivo": "Aprobada"},
+    )
+
+    respuesta = client.get("/compras/mias", headers={"Authorization": f"Bearer {crear_token()}"})
+
+    assert respuesta.status_code == 200
+    compras = {compra["id"]: compra for compra in respuesta.json()["compras"]}
+    assert compras[1071]["activa"] is False
+    assert compras[1071]["devolucion"] == {"id": devolucion_id, "estado": "aprobada", "reintegro_simulado": 100.0}
+    assert compras[1072]["activa"] is True
+    assert compras[1072]["devolucion"] is None
+
+
+def test_aprobacion_devolucion_actualiza_disponibilidad_solo_por_entradas_devuelta(
+    ventas_database,
+    monkeypatch,
+):
+    client, main, session_factory, models = ventas_database
+    monkeypatch.setattr(main, "obtener_inicio_evento", lambda _: datetime.now(timezone.utc) + timedelta(days=2))
+    with session_factory.begin() as session:
+        session.add(models.Zona(id=1081, evento_id=108, nombre="General", disponibilidad_total=2, disponible=0, precio_unitario=90))
+        crear_compra_activa(session, models, compra_id=1081, operacion_id=108, evento_id=108, cliente_id=42, tipo="no_numerada", zona_id=1081, precio=90)
+    antes = client.get("/eventos/disponibilidad", params={"ids": [108]})
+    devolucion_id = solicitar_devolucion(client, crear_token(), "dev-disponibilidad", [1081]).json()["devolucion"]["id"]
+    aprobacion = client.patch(
+        f"/administrador/devoluciones/{devolucion_id}",
+        headers={"Authorization": f"Bearer {crear_token('administrador', 7)}"},
+        json={"decision": "aprobada", "motivo": "Aprobada"},
+    )
+    despues = client.get("/eventos/disponibilidad", params={"ids": [108]})
+
+    assert antes.json()["entradas_disponibles"] == {"108": 0}
+    assert aprobacion.status_code == 200
+    assert despues.json() == {"disponibilidad": {"108": True}, "entradas_disponibles": {"108": 1}}
 
 
 def test_inventario_publico_muestra_asientos_y_zonas(ventas_database):
@@ -432,6 +745,75 @@ def test_disponibilidad_refleja_el_cambio_confirmado_de_inventario(ventas_databa
         "disponibilidad": {"94": True},
         "entradas_disponibles": {"94": 1},
     }
+
+
+def test_modelo_conserva_historial_y_limita_asiento_a_una_compra_activa(
+    ventas_database,
+):
+    _, _, session_factory, models = ventas_database
+
+    with session_factory.begin() as session:
+        asiento = models.Asiento(
+            id=801,
+            evento_id=801,
+            nombre="A1",
+            estado="vendido",
+            precio_unitario=100,
+        )
+        operacion_historica = models.OperacionCompra(
+            id=801,
+            evento_id=801,
+            cliente_id=1,
+            operation_id="compra-historica",
+            payload_hash="hash-historico",
+        )
+        operacion_activa = models.OperacionCompra(
+            id=802,
+            evento_id=801,
+            cliente_id=2,
+            operation_id="compra-activa",
+            payload_hash="hash-activo",
+        )
+        session.add_all([
+            asiento,
+            operacion_historica,
+            operacion_activa,
+        ])
+        session.flush()
+        session.add_all([
+            models.Compra(
+                evento_id=801,
+                cliente_id=1,
+                tipo="numerada",
+                asiento_id=801,
+                operacion_id=801,
+                operation_id="compra-historica",
+                precio_unitario=100,
+                activa=False,
+            ),
+            models.Compra(
+                evento_id=801,
+                cliente_id=2,
+                tipo="numerada",
+                asiento_id=801,
+                operacion_id=802,
+                operation_id="compra-activa",
+                precio_unitario=100,
+                activa=True,
+            ),
+        ])
+
+    with pytest.raises(IntegrityError):
+        with session_factory.begin() as session:
+            session.add(models.Compra(
+                evento_id=801,
+                cliente_id=3,
+                tipo="numerada",
+                asiento_id=801,
+                operation_id="compra-duplicada-activa",
+                precio_unitario=100,
+                activa=True,
+            ))
 
 
 def test_historial_privado_acepta_cliente_y_rechaza_otro_rol(ventas_database):
@@ -1375,6 +1757,209 @@ def test_ventas_postgresql_concurrencia_evita_doble_venta_de_asiento(
         ).scalar_one()
     assert cantidad == 1
     assert estado == "vendido"
+
+
+def test_ventas_postgresql_migracion_preserva_historial_y_asiento_activo_unico(
+    ventas_postgresql,
+):
+    _, _, engine, eventos_creados = ventas_postgresql
+    _, clientes, evento_id, sufijo = crear_datos_postgresql(
+        engine,
+        eventos_creados=eventos_creados,
+    )
+    with engine.begin() as connection:
+        asiento_id = connection.execute(
+            text("""
+                INSERT INTO asientos (evento_id, nombre, estado, precio_unitario)
+                VALUES (:evento_id, :nombre, 'vendido', 321.45)
+                RETURNING id
+            """),
+            {"evento_id": evento_id, "nombre": f"H-{sufijo}"},
+        ).scalar_one()
+        operacion_id = connection.execute(
+            text("""
+                INSERT INTO operaciones_compra
+                    (evento_id, cliente_id, operation_id, payload_hash, total, creada_en)
+                VALUES (:evento_id, :cliente_id, :operation_id, :payload_hash, 321.45, CURRENT_TIMESTAMP)
+                RETURNING id
+            """),
+            {"evento_id": evento_id, "cliente_id": clientes[0], "operation_id": f"hist-{sufijo}", "payload_hash": f"hash-{sufijo}"},
+        ).scalar_one()
+        compra_id = connection.execute(
+            text("""
+                INSERT INTO compras
+                    (evento_id, cliente_id, tipo, asiento_id, operacion_id, operation_id, precio_unitario)
+                VALUES (:evento_id, :cliente_id, 'numerada', :asiento_id, :operacion_id, :operation_id, 321.45)
+                RETURNING id
+            """),
+            {"evento_id": evento_id, "cliente_id": clientes[0], "asiento_id": asiento_id, "operacion_id": operacion_id, "operation_id": f"hist-{sufijo}"},
+        ).scalar_one()
+        historica = connection.execute(
+            text("SELECT id, cliente_id, operacion_id, precio_unitario, activa FROM compras WHERE id = :id"),
+            {"id": compra_id},
+        ).mappings().one()
+        assert dict(historica) == {
+            "id": compra_id,
+            "cliente_id": clientes[0],
+            "operacion_id": operacion_id,
+            "precio_unitario": Decimal("321.45"),
+            "activa": True,
+        }
+        connection.execute(text("UPDATE compras SET activa = false WHERE id = :id"), {"id": compra_id})
+        nueva_id = connection.execute(
+            text("""
+                INSERT INTO compras
+                    (evento_id, cliente_id, tipo, asiento_id, operation_id, precio_unitario, activa)
+                VALUES (:evento_id, :cliente_id, 'numerada', :asiento_id, :operation_id, 321.45, true)
+                RETURNING id
+            """),
+            {"evento_id": evento_id, "cliente_id": clientes[1], "asiento_id": asiento_id, "operation_id": f"reventa-{sufijo}"},
+        ).scalar_one()
+        with pytest.raises(IntegrityError):
+            with connection.begin_nested():
+                connection.execute(
+                    text("""
+                        INSERT INTO compras
+                            (evento_id, cliente_id, tipo, asiento_id, operation_id, precio_unitario, activa)
+                        VALUES (:evento_id, :cliente_id, 'numerada', :asiento_id, :operation_id, 321.45, true)
+                    """),
+                    {"evento_id": evento_id, "cliente_id": clientes[0], "asiento_id": asiento_id, "operation_id": f"duplicada-{sufijo}"},
+                )
+        assert nueva_id > compra_id
+
+
+def test_ventas_postgresql_aprobacion_concurrente_libera_inventario_una_vez(
+    ventas_postgresql,
+    monkeypatch,
+):
+    client, main, engine, eventos_creados = ventas_postgresql
+    _, clientes, evento_id, sufijo = crear_datos_postgresql(
+        engine,
+        cantidad_clientes=1,
+        eventos_creados=eventos_creados,
+    )
+    registro = registrar_inventario_postgresql(
+        client,
+        1,
+        evento_id,
+        [],
+        [{"nombre": f"General-{sufijo}", "capacidad": 2, "precio_unitario": 80}],
+    )
+    assert registro.status_code == 201
+    with engine.begin() as connection:
+        zona_id = connection.execute(
+            text("SELECT id FROM zonas WHERE evento_id = :evento_id"),
+            {"evento_id": evento_id},
+        ).scalar_one()
+    compra = client.post(
+        "/compras",
+        headers={"Authorization": f"Bearer {crear_token('cliente', clientes[0])}"},
+        json={"operation_id": f"compra-{sufijo}", "evento_id": evento_id, "zona_id": zona_id},
+    )
+    assert compra.status_code == 201
+    compra_id = compra.json()["compra"]["id"]
+    database = importlib.import_module("ventas.database")
+    _, devolucion = database.solicitar_devolucion(
+        clientes[0],
+        f"devolucion-{sufijo}",
+        [compra_id],
+        "Cambio de planes",
+        datetime.now(timezone.utc) + timedelta(days=2),
+    )
+    barrera = Barrier(2)
+
+    def aprobar(indice):
+        with TestClient(main.app) as http_client:
+            barrera.wait(timeout=10)
+            return http_client.patch(
+                f"/administrador/devoluciones/{devolucion['id']}",
+                headers={"Authorization": f"Bearer {crear_token('administrador', indice)}"},
+                json={"decision": "aprobada", "motivo": "Aprobada"},
+            )
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        respuestas = list(executor.map(aprobar, [700, 701]))
+
+    assert sorted(respuesta.status_code for respuesta in respuestas) == [200, 409]
+    with engine.connect() as connection:
+        disponible = connection.execute(
+            text("SELECT disponible FROM zonas WHERE id = :zona_id"),
+            {"zona_id": zona_id},
+        ).scalar_one()
+        reintegro = connection.execute(
+            text("SELECT reintegro_simulado FROM devoluciones WHERE id = :id"),
+            {"id": devolucion["id"]},
+        ).scalar_one()
+    assert disponible == 2
+    assert reintegro == Decimal("80.00")
+
+
+def test_ventas_postgresql_asiento_devuelto_puede_revenderse_una_vez(
+    ventas_postgresql,
+):
+    client, _, engine, eventos_creados = ventas_postgresql
+    organizador_id, clientes, evento_id, sufijo = crear_datos_postgresql(
+        engine,
+        eventos_creados=eventos_creados,
+    )
+    registro = registrar_inventario_postgresql(
+        client,
+        organizador_id,
+        evento_id,
+        [f"A-{sufijo}"],
+        [],
+    )
+    assert registro.status_code == 201
+    with engine.connect() as connection:
+        asiento_id = connection.execute(
+            text("SELECT id FROM asientos WHERE evento_id = :evento_id"),
+            {"evento_id": evento_id},
+        ).scalar_one()
+    primera = client.post(
+        "/compras",
+        headers={"Authorization": f"Bearer {crear_token('cliente', clientes[0])}"},
+        json={"operation_id": f"primera-{sufijo}", "evento_id": evento_id, "asiento_id": asiento_id},
+    )
+    assert primera.status_code == 409
+
+    with engine.begin() as connection:
+        connection.execute(
+            text("UPDATE asientos SET precio_unitario = 100 WHERE id = :asiento_id"),
+            {"asiento_id": asiento_id},
+        )
+    primera = client.post(
+        "/compras",
+        headers={"Authorization": f"Bearer {crear_token('cliente', clientes[0])}"},
+        json={"operation_id": f"primera-{sufijo}", "evento_id": evento_id, "asiento_id": asiento_id},
+    )
+    assert primera.status_code == 201
+    compra_id = primera.json()["compra"]["id"]
+    database = importlib.import_module("ventas.database")
+    _, devolucion = database.solicitar_devolucion(
+        clientes[0], f"dev-reventa-{sufijo}", [compra_id], "Cambio de planes",
+        datetime.now(timezone.utc) + timedelta(days=2),
+    )
+    resultado = database.decidir_devolucion(
+        devolucion["id"], 900, "aprobada", "Aprobada",
+    )
+    assert resultado["estado"] == "aprobada"
+    reventa = client.post(
+        "/compras",
+        headers={"Authorization": f"Bearer {crear_token('cliente', clientes[1])}"},
+        json={"operation_id": f"reventa-{sufijo}", "evento_id": evento_id, "asiento_id": asiento_id},
+    )
+    assert reventa.status_code == 201
+    with engine.connect() as connection:
+        activas = connection.execute(
+            text("SELECT count(*) FROM compras WHERE asiento_id = :asiento_id AND activa"),
+            {"asiento_id": asiento_id},
+        ).scalar_one()
+        historicas = connection.execute(
+            text("SELECT count(*) FROM compras WHERE asiento_id = :asiento_id"),
+            {"asiento_id": asiento_id},
+        ).scalar_one()
+    assert activas == 1
+    assert historicas == 2
 
 
 def test_ventas_postgresql_rechaza_asiento_sin_precio_sin_consumir_inventario(

@@ -2,6 +2,7 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -155,15 +156,17 @@ class Compra(Base):
     )
     operation_id: Mapped[str] = mapped_column(Text, nullable=False)
     precio_unitario: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+    activa: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default="true",
+    )
 
     __table_args__ = (
         CheckConstraint(
             "precio_unitario IS NULL OR precio_unitario > 0",
             name="ck_compras_precio_positivo"
-        ),
-        UniqueConstraint(
-            "asiento_id",
-            name="uq_compras_asiento"
         ),
         CheckConstraint(
             "tipo IN ('numerada', 'no_numerada')",
@@ -180,5 +183,95 @@ class Compra(Base):
             "ix_compras_cliente_operation",
             "cliente_id",
             "operation_id",
+        ),
+        Index(
+            "uq_compras_asiento_activo",
+            "asiento_id",
+            unique=True,
+            postgresql_where=(
+                activa.is_(True) & asiento_id.is_not(None)
+            ),
+            sqlite_where=(
+                activa.is_(True) & asiento_id.is_not(None)
+            ),
+        ),
+    )
+
+
+class Devolucion(Base):
+    __tablename__ = "devoluciones"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    cliente_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    operation_id: Mapped[str] = mapped_column(Text, nullable=False)
+    estado: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="pendiente",
+        server_default="pendiente",
+    )
+    motivo_solicitud: Mapped[str] = mapped_column(Text, nullable=False)
+    solicitada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    administrador_id: Mapped[int | None] = mapped_column(Integer)
+    motivo_decision: Mapped[str | None] = mapped_column(Text)
+    decidida_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reintegro_simulado: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+
+    __table_args__ = (
+        UniqueConstraint(
+            "cliente_id",
+            "operation_id",
+            name="uq_devoluciones_cliente_operation",
+        ),
+        CheckConstraint(
+            "estado IN ('pendiente', 'aprobada', 'rechazada')",
+            name="ck_devoluciones_estado",
+        ),
+        CheckConstraint(
+            "length(trim(motivo_solicitud)) > 0",
+            name="ck_devoluciones_motivo_solicitud",
+        ),
+        CheckConstraint(
+            "reintegro_simulado IS NULL OR reintegro_simulado >= 0",
+            name="ck_devoluciones_reintegro_no_negativo",
+        ),
+    )
+
+
+class DevolucionCompra(Base):
+    __tablename__ = "devoluciones_compras"
+
+    devolucion_id: Mapped[int] = mapped_column(
+        ForeignKey(
+            "devoluciones.id",
+            name="fk_devoluciones_compras_devolucion_id_devoluciones",
+        ),
+        primary_key=True,
+    )
+    compra_id: Mapped[int] = mapped_column(
+        ForeignKey(
+            "compras.id",
+            name="fk_devoluciones_compras_compra_id_compras",
+        ),
+        primary_key=True,
+    )
+    estado: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="pendiente",
+        server_default="pendiente",
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "estado IN ('pendiente', 'aprobada', 'rechazada')",
+            name="ck_devoluciones_compras_estado",
+        ),
+        Index(
+            "uq_devoluciones_compras_compra_activa",
+            "compra_id",
+            unique=True,
+            postgresql_where=estado.in_(("pendiente", "aprobada")),
+            sqlite_where=estado.in_(("pendiente", "aprobada")),
         ),
     )

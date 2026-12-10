@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timezone
 
 import httpx
 
@@ -19,6 +20,43 @@ class CatalogoUnavailableError(Exception):
 
 class CatalogoForbiddenError(Exception):
     pass
+
+
+def obtener_inicio_evento(evento_id: int) -> datetime:
+    url = f"{CATALOGO_URL}/eventos/{evento_id}"
+
+    try:
+        with httpx.Client(timeout=5.0) as cliente:
+            respuesta = cliente.get(url)
+    except httpx.TimeoutException as error:
+        raise CatalogoTimeoutError(
+            "El servicio de Catálogo tardó demasiado en responder"
+        ) from error
+    except httpx.RequestError as error:
+        raise CatalogoUnavailableError(
+            "El servicio de Catálogo no está disponible"
+        ) from error
+
+    if respuesta.status_code == 404:
+        raise LookupError("Evento no encontrado o no disponible")
+    if respuesta.status_code != 200:
+        raise CatalogoUnavailableError(
+            "El servicio de Catálogo devolvió un error"
+        )
+
+    try:
+        datos = respuesta.json()
+        fecha = datetime.fromisoformat(
+            str(datos["fecha"]).strip().replace("Z", "+00:00")
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        raise CatalogoUnavailableError(
+            "El servicio de Catálogo devolvió una fecha inválida"
+        ) from error
+
+    if fecha.tzinfo is None:
+        fecha = fecha.replace(tzinfo=timezone.utc)
+    return fecha.astimezone(timezone.utc)
 
 
 def validar_evento_publicado(evento_id: int, token: str) -> None:

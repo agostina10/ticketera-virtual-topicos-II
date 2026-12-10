@@ -9,6 +9,7 @@ from app.autenticacion import (
     requerir_roles,
 )
 from app.compras import SolicitudCompraAgrupada
+from app.devoluciones import DecisionDevolucion, SolicitudDevolucion
 from app.compras_core import procesar_compra_agrupada
 from app.http_logging import install_http_request_logging
 
@@ -16,17 +17,24 @@ from .catalogo_client import (
     CatalogoForbiddenError,
     CatalogoTimeoutError,
     CatalogoUnavailableError,
+    obtener_inicio_evento,
     validar_evento_publicado,
     validar_evento_gestionable,
 )
 from .database import (
     InventarioConflictError,
+    DevolucionConflictError,
     SessionLocal,
+    consultar_devoluciones_cliente,
+    consultar_devoluciones_pendientes,
+    consultar_evento_de_compras_cliente,
     consultar_compras_cliente,
     consultar_disponibilidad_eventos,
     consultar_inventario_evento,
     consultar_inventario_disponible,
+    decidir_devolucion,
     registrar_inventario_evento,
+    solicitar_devolucion,
 )
 
 
@@ -74,6 +82,67 @@ def obtener_disponibilidad_eventos(ids: list[int] = Query(...)):
 @app.get("/compras/mias")
 def obtener_mis_compras(usuario=Depends(requerir_roles("cliente"))):
     return {"compras": consultar_compras_cliente(int(usuario["sub"]))}
+
+
+@app.post("/devoluciones", status_code=201)
+def solicitar_devolucion_cliente(
+    response: Response,
+    solicitud: SolicitudDevolucion,
+    usuario=Depends(requerir_roles("cliente")),
+):
+    cliente_id = int(usuario["sub"])
+    try:
+        evento_id = consultar_evento_de_compras_cliente(
+            cliente_id,
+            solicitud.compra_ids,
+        )
+        inicio_evento = obtener_inicio_evento(evento_id)
+        estado, devolucion = solicitar_devolucion(
+            cliente_id,
+            solicitud.operation_id,
+            solicitud.compra_ids,
+            solicitud.motivo,
+            inicio_evento,
+        )
+    except CatalogoTimeoutError as error:
+        raise HTTPException(status_code=504, detail=str(error)) from error
+    except CatalogoUnavailableError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
+    except (LookupError, ValueError, DevolucionConflictError) as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+    if estado == "idempotente":
+        response.status_code = 200
+        return {"mensaje": "Solicitud de devolución existente devuelta", "devolucion": devolucion}
+    return {"mensaje": "Solicitud de devolución registrada", "devolucion": devolucion}
+
+
+@app.get("/devoluciones/mias")
+def obtener_mis_devoluciones(usuario=Depends(requerir_roles("cliente"))):
+    return {"devoluciones": consultar_devoluciones_cliente(int(usuario["sub"]))}
+
+
+@app.get("/administrador/devoluciones")
+def obtener_devoluciones_pendientes(usuario=Depends(requerir_roles("administrador"))):
+    return {"devoluciones": consultar_devoluciones_pendientes()}
+
+
+@app.patch("/administrador/devoluciones/{devolucion_id}")
+def decidir_devolucion_administrativa(
+    solicitud: DecisionDevolucion,
+    devolucion_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("administrador")),
+):
+    try:
+        devolucion = decidir_devolucion(
+            devolucion_id,
+            int(usuario["sub"]),
+            solicitud.decision,
+            solicitud.motivo,
+        )
+    except (LookupError, DevolucionConflictError) as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {"mensaje": "Devolución resuelta", "devolucion": devolucion}
 
 
 @app.post("/compras", status_code=201)

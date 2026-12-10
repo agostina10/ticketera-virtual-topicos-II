@@ -19,6 +19,7 @@
   <main class="container">
     <p class="eyebrow">Tu actividad</p>
     <h1>Mis compras</h1>
+    <p id="mensaje" class="form-note" role="status" aria-live="polite"></p>
     <div id="compras" class="event-grid" style="margin-top:22px" aria-live="polite"></div>
   </main>
   <footer class="footer"><div class="container footer-row"><span>Ticketera · compras</span><a href="index.html">Explorar eventos</a></div></footer>
@@ -38,6 +39,50 @@
       "\"": "&quot;",
       "'": "&#39;"
     })[caracter]);
+
+    const mensaje = document.getElementById("mensaje");
+    const estadoEntrada = compra => compra.devolucion?.estado || (compra.activa === false ? "devuelta" : "vigente");
+    const etiquetaEstado = estado => ({
+      vigente: "Vigente", pendiente: "Devolución pendiente", aprobada: "Devuelta",
+      rechazada: "Devolución rechazada", devuelta: "Devuelta"
+    }[estado] || estado);
+    const puedeSolicitar = compra => compra.activa !== false && !["pendiente", "aprobada"].includes(compra.devolucion?.estado);
+
+    async function solicitar(grupo, evento) {
+      const seleccionadas = grupo.entradas.filter(compra => (
+        document.getElementById(`entrada-${compra.id}`)?.checked
+      ));
+      if (!seleccionadas.length) {
+        mensaje.textContent = "Seleccioná al menos una entrada vigente para solicitar la devolución.";
+        return;
+      }
+      const motivo = prompt("Indicá el motivo de la devolución:");
+      if (!motivo || !motivo.trim()) {
+        mensaje.textContent = "El motivo de devolución es obligatorio.";
+        return;
+      }
+      const reintegro = seleccionadas.reduce((suma, compra) => suma + (compra.precio_unitario || 0), 0);
+      if (!confirm(`Vas a solicitar la devolución de ${seleccionadas.length} entrada(s) por ${moneda(reintegro)}. ¿Confirmás?`)) return;
+      try {
+        const respuesta = await fetch(`${API}/devoluciones`, {
+          method: "POST",
+          headers: {Authorization: `Bearer ${token}`, "Content-Type": "application/json"},
+          body: JSON.stringify({
+            operation_id: `devolucion-${grupo.operationId}-${seleccionadas.map(c => c.id).join("-")}`,
+            compra_ids: seleccionadas.map(compra => compra.id),
+            motivo: motivo.trim()
+          })
+        });
+        const datos = await respuesta.json().catch(() => ({}));
+        if (!respuesta.ok) throw Error(datos.detail || "No fue posible registrar la solicitud.");
+        mensaje.textContent = respuesta.status === 200
+          ? "La solicitud existente fue recuperada."
+          : "Solicitud de devolución registrada. Será revisada por administración.";
+        await cargar();
+      } catch (error) {
+        mensaje.textContent = error.message;
+      }
+    }
 
     async function cargar() {
       if (!token) {
@@ -68,7 +113,7 @@
               eventoId: compra.evento_id,
               fecha: compra.fecha_compra,
               total: compra.total,
-              entradas: []
+            entradas: []
             });
           }
           grupos.get(clave).entradas.push(compra);
@@ -109,18 +154,27 @@
             const precio = compra.precio_unitario === null
               ? "Importe unitario no disponible"
               : `${moneda(compra.precio_unitario)} por entrada`;
-            return `<li><span>${escapar(ubicacion)}</span><strong>${escapar(precio)}</strong></li>`;
+            const estado = estadoEntrada(compra);
+            const seleccionable = puedeSolicitar(compra) && compra.precio_unitario !== null;
+            return `<li class="return-entry"><label>${seleccionable ? `<input id="entrada-${compra.id}" type="checkbox">` : ""}<span>${escapar(ubicacion)}<small class="return-status return-${estado}">${escapar(etiquetaEstado(estado))}</small></span></label><strong>${escapar(precio)}</strong></li>`;
           }).join("");
-          return `<article class="card panel purchase-card">
+          const elegibles = grupo.entradas.filter(puedeSolicitar);
+          const boton = elegibles.length ? `<button class="button secondary small" data-devolucion="${escapar(grupo.operationId)}">Solicitar devolución</button>` : "";
+          return `<article class="card panel purchase-card" data-operacion="${escapar(grupo.operationId)}">
             <p class="eyebrow">${grupo.entradas.length} ${grupo.entradas.length === 1 ? "entrada" : "entradas"}</p>
             <h2>${escapar(nombre)}</h2>
             <p class="form-note">Fecha: ${escapar(fecha)}</p>
             <ul class="confirmation-items">${entradas}</ul>
             <p class="summary-row confirmation-total"><strong>Total</strong><strong>${total === null ? "Importe no disponible" : moneda(total)}</strong></p>
             <p class="form-note">Operación ${escapar(grupo.operationId)}</p>
+            ${boton}
           </article>`;
         }));
         contenedor.innerHTML = tarjetas.join("");
+        for (const grupo of grupos.values()) {
+          const boton = contenedor.querySelector(`[data-operacion="${CSS.escape(grupo.operationId)}"] [data-devolucion]`);
+          if (boton) boton.addEventListener("click", () => solicitar(grupo));
+        }
         if (erroresEvento.size) {
           contenedor.insertAdjacentHTML(
             "afterbegin",

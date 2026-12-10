@@ -26,3 +26,10 @@ Ventas MUST deduplicar la aplicación de una devolución aprobada por su identif
 #### Scenario: Reintento de aplicación
 - **WHEN** se reintenta aplicar una devolución ya aplicada
 - **THEN** Ventas devuelve el resultado existente sin liberar inventario por segunda vez
+
+### Requirement: Asignación activa única e historial preservado
+Ventas MUST conservar cada compra histórica y garantizar que un asiento numerado tenga como máximo una compra activa. Una devolución aprobada MUST desactivar solo la asignación devuelta antes de permitir la reventa.
+
+#### Scenario: Historial y asiento revendido
+- **WHEN** se aprueba una devolución y posteriormente se vende el mismo asiento
+- **THEN** existen dos compras históricas para el asiento y solo la venta más reciente permanece activa

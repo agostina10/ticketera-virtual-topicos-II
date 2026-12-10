@@ -223,6 +223,14 @@ button.button:disabled {
   font-size: 0.86rem;
 }
 
+.return-entry { align-items: center; }
+.return-entry label { display: inline-flex; align-items: center; gap: 9px; }
+.return-entry label > span { display: grid; gap: 2px; }
+.return-status { font-size: .76rem; font-weight: 750; color: var(--muted); }
+.return-pendiente { color: #936315; }
+.return-aprobada, .return-devuelta { color: var(--brand); }
+.return-rechazada { color: var(--coral); }
+
 .button.lime {
   background: var(--lime);
   color: var(--ink);

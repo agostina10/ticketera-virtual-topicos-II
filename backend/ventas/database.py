@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 from sqlalchemy import create_engine, func, select, text
@@ -6,7 +7,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.exc import IntegrityError
 
-from .models import Asiento, Zona
+from .models import Asiento, Compra, Devolucion, DevolucionCompra, Zona
 
 
 def obtener_ventas_database_url():
@@ -45,6 +46,291 @@ def conectar():
 
 class InventarioConflictError(Exception):
     pass
+
+
+class DevolucionConflictError(Exception):
+    pass
+
+
+def _a_utc(instante):
+    if instante.tzinfo is None:
+        return instante.replace(tzinfo=timezone.utc)
+    return instante.astimezone(timezone.utc)
+
+
+def _serializar_devolucion(devolucion, compra_ids, evento_id=None, entradas=None):
+    return {
+        "id": devolucion.id,
+        "cliente_id": devolucion.cliente_id,
+        "operation_id": devolucion.operation_id,
+        "estado": devolucion.estado,
+        "motivo_solicitud": devolucion.motivo_solicitud,
+        "compra_ids": compra_ids,
+        "evento_id": evento_id,
+        "entradas": entradas or [],
+        "solicitada_en": (
+            devolucion.solicitada_en.isoformat()
+            if devolucion.solicitada_en is not None else None
+        ),
+        "administrador_id": devolucion.administrador_id,
+        "motivo_decision": devolucion.motivo_decision,
+        "decidida_en": (
+            devolucion.decidida_en.isoformat()
+            if devolucion.decidida_en is not None else None
+        ),
+        "reintegro_simulado": (
+            float(devolucion.reintegro_simulado)
+            if devolucion.reintegro_simulado is not None else None
+        ),
+    }
+
+
+def consultar_evento_de_compras_cliente(cliente_id, compra_ids):
+    with SessionLocal() as session:
+        eventos = session.scalars(
+            select(Compra.evento_id).where(
+                Compra.id.in_(compra_ids),
+                Compra.cliente_id == cliente_id,
+            ).distinct()
+        ).all()
+    if len(eventos) != 1:
+        raise LookupError("Las entradas no pertenecen a una misma compra propia")
+    return eventos[0]
+
+
+def solicitar_devolucion(
+    cliente_id,
+    operation_id,
+    compra_ids,
+    motivo,
+    inicio_evento,
+    ahora=None,
+):
+    ahora = _a_utc(ahora or datetime.now(timezone.utc))
+    inicio_evento = _a_utc(inicio_evento)
+    if inicio_evento - ahora < timedelta(hours=24):
+        raise ValueError("La devolución debe solicitarse con al menos 24 horas de anticipación")
+
+    try:
+        with SessionLocal.begin() as session:
+            existente = session.execute(
+                select(Devolucion)
+                .where(
+                    Devolucion.cliente_id == cliente_id,
+                    Devolucion.operation_id == operation_id,
+                )
+                .with_for_update()
+            ).scalar_one_or_none()
+            if existente is not None:
+                lineas = session.scalars(
+                    select(DevolucionCompra.compra_id)
+                    .where(DevolucionCompra.devolucion_id == existente.id)
+                    .order_by(DevolucionCompra.compra_id)
+                ).all()
+                if sorted(lineas) != sorted(compra_ids) or existente.motivo_solicitud != motivo:
+                    raise DevolucionConflictError(
+                        "operation_id ya fue utilizado con datos diferentes"
+                    )
+                return "idempotente", _serializar_devolucion(existente, lineas)
+
+            compras = session.scalars(
+                select(Compra)
+                .where(Compra.id.in_(compra_ids))
+                .order_by(Compra.id)
+                .with_for_update()
+            ).all()
+            if len(compras) != len(compra_ids):
+                raise LookupError("Una o más entradas no existen")
+            if any(compra.cliente_id != cliente_id for compra in compras):
+                raise LookupError("No puede solicitar devoluciones de compras ajenas")
+            if any(not compra.activa for compra in compras):
+                raise DevolucionConflictError("Una o más entradas ya no están activas")
+            if len({compra.evento_id for compra in compras}) != 1:
+                raise ValueError("Las entradas deben pertenecer al mismo evento")
+            if len({compra.operacion_id for compra in compras}) != 1:
+                raise ValueError("Las entradas deben pertenecer a la misma compra agrupada")
+
+            devolucion = Devolucion(
+                cliente_id=cliente_id,
+                operation_id=operation_id,
+                estado="pendiente",
+                motivo_solicitud=motivo,
+                solicitada_en=ahora,
+            )
+            session.add(devolucion)
+            session.flush()
+            for compra in compras:
+                session.add(DevolucionCompra(
+                    devolucion_id=devolucion.id,
+                    compra_id=compra.id,
+                    estado="pendiente",
+                ))
+            return "creada", _serializar_devolucion(
+                devolucion,
+                [compra.id for compra in compras],
+            )
+    except IntegrityError as error:
+        raise DevolucionConflictError(
+            "Una o más entradas ya tienen una devolución pendiente o aprobada"
+        ) from error
+
+
+def decidir_devolucion(devolucion_id, administrador_id, decision, motivo, ahora=None):
+    ahora = _a_utc(ahora or datetime.now(timezone.utc))
+    with SessionLocal.begin() as session:
+        devolucion = session.execute(
+            select(Devolucion)
+            .where(Devolucion.id == devolucion_id)
+            .with_for_update()
+        ).scalar_one_or_none()
+        if devolucion is None:
+            raise LookupError("Solicitud de devolución no encontrada")
+        if devolucion.estado != "pendiente":
+            raise DevolucionConflictError("La solicitud de devolución ya fue resuelta")
+
+        lineas = session.scalars(
+            select(DevolucionCompra)
+            .where(DevolucionCompra.devolucion_id == devolucion_id)
+            .with_for_update()
+        ).all()
+        compras = session.scalars(
+            select(Compra)
+            .where(Compra.id.in_([linea.compra_id for linea in lineas]))
+            .order_by(Compra.id)
+            .with_for_update()
+        ).all()
+        if len(compras) != len(lineas) or any(not compra.activa for compra in compras):
+            raise DevolucionConflictError("Las entradas ya no están disponibles para devolución")
+
+        devolucion.administrador_id = administrador_id
+        devolucion.motivo_decision = motivo
+        devolucion.decidida_en = ahora
+        devolucion.estado = decision
+        if decision == "rechazada":
+            for linea in lineas:
+                linea.estado = "rechazada"
+            return _serializar_devolucion(devolucion, [compra.id for compra in compras])
+
+        reintegro = Decimal("0")
+        for compra in compras:
+            if compra.precio_unitario is None:
+                raise DevolucionConflictError("La entrada no tiene precio histórico para reintegrar")
+            reintegro += Decimal(str(compra.precio_unitario))
+            if compra.tipo == "numerada":
+                asiento = session.execute(
+                    select(Asiento)
+                    .where(Asiento.id == compra.asiento_id)
+                    .with_for_update()
+                ).scalar_one_or_none()
+                if asiento is None or asiento.estado != "vendido":
+                    raise DevolucionConflictError("El asiento no puede restaurarse")
+                asiento.estado = "disponible"
+            else:
+                zona = session.execute(
+                    select(Zona)
+                    .where(Zona.id == compra.zona_id)
+                    .with_for_update()
+                ).scalar_one_or_none()
+                if zona is None or zona.disponible >= zona.disponibilidad_total:
+                    raise DevolucionConflictError("La zona no puede restaurarse")
+                zona.disponible += 1
+            compra.activa = False
+
+        devolucion.reintegro_simulado = reintegro
+        for linea in lineas:
+            linea.estado = "aprobada"
+        return _serializar_devolucion(devolucion, [compra.id for compra in compras])
+
+
+def consultar_devoluciones_cliente(cliente_id):
+    with SessionLocal() as session:
+        devoluciones = session.scalars(
+            select(Devolucion)
+            .where(Devolucion.cliente_id == cliente_id)
+            .order_by(Devolucion.id.desc())
+        ).all()
+        return [
+            _serializar_devolucion(
+                devolucion,
+                session.scalars(
+                    select(DevolucionCompra.compra_id)
+                    .where(DevolucionCompra.devolucion_id == devolucion.id)
+                    .order_by(DevolucionCompra.compra_id)
+                ).all(),
+            )
+            for devolucion in devoluciones
+        ]
+
+
+def consultar_devoluciones_pendientes():
+    with SessionLocal() as session:
+        devoluciones = session.scalars(
+            select(Devolucion)
+            .order_by(Devolucion.solicitada_en.asc(), Devolucion.id.asc())
+        ).all()
+        resultado = []
+        for devolucion in devoluciones:
+            compras = session.execute(
+                select(
+                    Compra.id,
+                    Compra.evento_id,
+                    Compra.tipo,
+                    Compra.asiento_id,
+                    Compra.zona_id,
+                    Compra.precio_unitario,
+                    Asiento.fila,
+                    Asiento.posicion,
+                    Zona.nombre,
+                )
+                .join(
+                    DevolucionCompra,
+                    DevolucionCompra.compra_id == Compra.id,
+                )
+                .outerjoin(Asiento, Compra.asiento_id == Asiento.id)
+                .outerjoin(Zona, Compra.zona_id == Zona.id)
+                .where(DevolucionCompra.devolucion_id == devolucion.id)
+                .order_by(Compra.id)
+            ).all()
+            entradas = [
+                {
+                    "compra_id": compra_id,
+                    "tipo": tipo,
+                    "descripcion": (
+                        f"{fila}{posicion}"
+                        if fila is not None and posicion is not None
+                        else zona_nombre or f"Entrada {compra_id}"
+                    ),
+                    "precio_unitario": (
+                        float(precio_unitario)
+                        if precio_unitario is not None else None
+                    ),
+                }
+                for (
+                    compra_id,
+                    _evento_id,
+                    tipo,
+                    _asiento_id,
+                    _zona_id,
+                    precio_unitario,
+                    fila,
+                    posicion,
+                    zona_nombre,
+                ) in compras
+            ]
+            serializada = _serializar_devolucion(
+                devolucion,
+                [compra_id for compra_id, *_ in compras],
+                compras[0][1] if compras else None,
+                entradas,
+            )
+            if serializada["reintegro_simulado"] is None:
+                serializada["reintegro_simulado"] = float(sum(
+                    Decimal(str(entrada["precio_unitario"]))
+                    for entrada in entradas
+                    if entrada["precio_unitario"] is not None
+                ))
+            resultado.append(serializada)
+        return resultado
 
 
 def _normalizar_inventario(asientos, zonas, asientos_detallados=None):
@@ -393,6 +679,7 @@ def consultar_compras_cliente(cliente_id):
                 "zona_id": compra.zona_id,
                 "zona_nombre": zona_nombre,
                 "operation_id": compra.operation_id,
+                "activa": compra.activa,
                 "precio_unitario": (
                     float(compra.precio_unitario)
                     if compra.precio_unitario is not None
@@ -404,9 +691,34 @@ def consultar_compras_cliente(cliente_id):
                     else None
                 ),
                 "total": float(total) if total is not None else None,
+                "devolucion": _devolucion_de_compra(session, compra.id),
             }
             for compra, fecha_compra, total, fila, posicion, zona_nombre in compras
         ]
+
+
+def _devolucion_de_compra(session, compra_id):
+    fila = session.execute(
+        select(Devolucion, DevolucionCompra)
+        .join(
+            DevolucionCompra,
+            DevolucionCompra.devolucion_id == Devolucion.id,
+        )
+        .where(DevolucionCompra.compra_id == compra_id)
+        .order_by(Devolucion.id.desc())
+        .limit(1)
+    ).first()
+    if fila is None:
+        return None
+    devolucion, _ = fila
+    return {
+        "id": devolucion.id,
+        "estado": devolucion.estado,
+        "reintegro_simulado": (
+            float(devolucion.reintegro_simulado)
+            if devolucion.reintegro_simulado is not None else None
+        ),
+    }
 
 def eliminar_inventario_sin_compras(evento_id):
     from sqlalchemy import delete

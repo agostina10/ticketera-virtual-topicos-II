@@ -339,3 +339,104 @@ def test_proxy_rechaza_jwt_vencido_sin_contactar_ventas(
     assert respuesta.status_code == 401
     assert respuesta.json()["detail"] == "Token inválido o vencido"
     assert solicitudes == []
+
+
+def test_gateway_cliente_solicita_devolucion_y_preserva_contrato(gateway, monkeypatch):
+    client, module = gateway
+    llamadas = []
+    monkeypatch.setattr(
+        module,
+        "_solicitar_servicio",
+        lambda metodo, url, token, cuerpo=None: (
+            llamadas.append((metodo, url, token, cuerpo))
+            or type("Response", (), {"status_code": 201, "json": lambda self: {"devolucion": {"id": 9}}})()
+        ),
+    )
+    token = crear_token()
+    payload = {"operation_id": "dev-9", "compra_ids": [71], "motivo": "Cambio de planes"}
+
+    respuesta = client.post("/devoluciones", headers={"Authorization": f"Bearer {token}"}, json=payload)
+
+    assert respuesta.status_code == 201
+    assert respuesta.json() == {"devolucion": {"id": 9}}
+    assert llamadas == [("POST", "http://ventas.test/devoluciones", token, payload)]
+
+
+def test_gateway_rechaza_rol_incorrecto_para_devoluciones_sin_contactar_ventas(gateway, monkeypatch):
+    client, module = gateway
+    llamadas = []
+    monkeypatch.setattr(module, "_solicitar_servicio", lambda *_: llamadas.append(True))
+
+    respuesta = client.post(
+        "/devoluciones",
+        headers={"Authorization": f"Bearer {crear_token('event_owner')}"},
+        json={"operation_id": "dev-9", "compra_ids": [71], "motivo": "Cambio"},
+    )
+
+    assert respuesta.status_code == 403
+    assert llamadas == []
+
+
+@pytest.mark.parametrize("decision", ["aprobada", "rechazada"])
+def test_gateway_decision_administrativa_invalida_solo_si_es_aprobada(gateway, monkeypatch, decision):
+    client, module = gateway
+    invalidados = []
+    monkeypatch.setattr(
+        module,
+        "_solicitar_servicio",
+        lambda *_: type("Response", (), {"status_code": 200, "json": lambda self: {"devolucion": {"id": 9, "cliente_id": 42, "estado": decision}}})(),
+    )
+    monkeypatch.setattr(module, "invalidar_recomendaciones_cliente", lambda cliente_id: invalidados.append(cliente_id))
+
+    respuesta = client.patch(
+        "/administrador/devoluciones/9",
+        headers={"Authorization": f"Bearer {crear_token('administrador')}"},
+        json={"decision": decision, "motivo": "Revisada"},
+    )
+
+    assert respuesta.status_code == 200
+    assert invalidados == ([42] if decision == "aprobada" else [])
+
+
+def test_gateway_aprobacion_invalida_una_cache_de_recomendaciones_poblada(gateway, monkeypatch):
+    client, module = gateway
+    recommendations = importlib.import_module("gateway.recommendations")
+    cache_module = importlib.import_module("gateway.recommendation_cache")
+    cache = cache_module.InMemoryCache()
+    clave = cache_module.recommendations_cache_key(42, 10)
+    cache.set(clave, ["resultado-anterior"], 60)
+    monkeypatch.setattr(
+        module,
+        "_solicitar_servicio",
+        lambda *_: type("Response", (), {"status_code": 200, "json": lambda self: {"devolucion": {"cliente_id": 42, "estado": "aprobada"}}})(),
+    )
+    monkeypatch.setattr(
+        module,
+        "invalidar_recomendaciones_cliente",
+        lambda cliente_id: recommendations.invalidar_recomendaciones_cliente(cliente_id, cache),
+    )
+
+    respuesta = client.patch(
+        "/administrador/devoluciones/9",
+        headers={"Authorization": f"Bearer {crear_token('administrador')}"},
+        json={"decision": "aprobada", "motivo": "Revisada"},
+    )
+
+    assert respuesta.status_code == 200
+    assert cache.get(clave) is None
+
+
+def test_frontends_devoluciones_exponen_flujos_cliente_y_administrador():
+    from pathlib import Path
+
+    raiz = Path(__file__).resolve().parents[2] / "mockups"
+    compras = (raiz / "mis-compras.html").read_text(encoding="utf-8")
+    administracion = (raiz / "usuarios.html").read_text(encoding="utf-8")
+
+    assert "/devoluciones" in compras
+    assert "Solicitar devolución" in compras
+    assert "reintegro" in compras
+    assert "confirm(" in compras
+    assert "Devoluciones pendientes" in administracion
+    assert "/administrador/devoluciones" in administracion
+    assert "Aprobar" in administracion and "Rechazar" in administracion
