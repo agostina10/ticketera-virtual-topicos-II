@@ -25,7 +25,7 @@ La Etapa I ya dispone de un Gateway autenticado, Catálogo de eventos publicados
 
 - El Gateway compone `GET /recomendaciones/mias`, protegido para el rol `cliente`; conserva las rutas públicas existentes y traduce fallos de Catálogo o Ventas a 503/504 explícitos.
 - Para recomponer, Gateway obtiene por HTTP el catálogo publicado, el historial propio del cliente y la disponibilidad consolidada. Catálogo sigue siendo dueño de eventos y Ventas de compras/disponibilidad.
-- El ranking excluye eventos previamente comprados, no disponibles o con fecha pasada. Otorga prioridad determinista a coincidencias de categoría y ciudad inferidas del historial; usa fecha próxima e identificador como desempates estables. Sin historial, ordena eventos elegibles por fecha próxima e identificador.
+- El ranking, la inferencia de preferencias y la revalidación de resultados cacheados usan la misma semántica: solo compras con `activa=true` excluyen un evento y aportan preferencias. Una devolución total aprobada deja todas sus entradas inactivas y vuelve elegible el evento; una devolución parcial conserva la exclusión mientras exista alguna entrada activa; devoluciones pendientes o rechazadas mantienen las entradas activas. El historial completo se conserva en Ventas.
 - No se modifica PostgreSQL: las preferencias se derivan en memoria a partir de las compras consultadas. Esto evita una migración y conserva todos los datos de Etapa I.
 - La caché se implementa como una interfaz interna y una implementación en memoria del proceso Gateway, usando biblioteca estándar, bloqueo de exclusión mutua, reloj monotónico para TTL y límite máximo de entradas con expulsión determinista de la menos recientemente usada o más antigua documentada por la implementación.
 - Se cachea el catálogo publicado usado por el recomendador con TTL de 120 segundos y los resultados de recomendaciones por cliente con TTL de 60 segundos. Historial y disponibilidad no se cachean: se consultan al recomponer para minimizar recomendaciones obsoletas.
@@ -33,6 +33,7 @@ La Etapa I ya dispone de un Gateway autenticado, Catálogo de eventos publicados
 - Gateway invalida la caché del cliente después de una compra confirmada gestionada por su ruta y vacía el catálogo/recomendaciones locales cuando publica, edita o elimina eventos mediante sus propias rutas. Como no hay eventos distribuidos entre procesos, TTL y revalidación de disponibilidad cubren cambios originados fuera del Gateway o en otra instancia.
 - La caché es una optimización: ante entrada vencida, error, corrupción, capacidad alcanzada o fallo interno, Gateway recompone el resultado sin devolver éxito ficticio. Ventas mantiene la validación atómica definitiva al comprar.
 - El frontend solo solicita recomendaciones si existe sesión de cliente; muestra tarjetas compatibles, estado vacío o error no bloqueante y no interfiere con la carga habitual del catálogo.
+- La asignación de roles `administrador` y `event_owner` mediante registro público basado solo en dominio de correo queda registrada como pendiente prioritario de seguridad y fuera del alcance de esta corrección.
 
 ## Risks / Trade-offs
 
@@ -41,6 +42,7 @@ La Etapa I ya dispone de un Gateway autenticado, Catálogo de eventos publicados
 - Cambios externos a Gateway no disparan invalidación inmediata → TTL corto del catálogo y resultados, más revalidación, reducen la ventana de obsolescencia.
 - Catálogo o Ventas lentos/no disponibles → se respetan timeouts actuales y se devuelve 503/504 sin inventar recomendaciones.
 - El historial no aporta preferencias explícitas de fecha, horario, público destinatario o presupuesto → esos criterios se reservan para una mejora futura, incluido un chatbot que reutilice este motor.
+- La elevación pública por dominio de correo puede permitir privilegios no autorizados → debe reemplazarse en una change prioritaria por aprovisionamiento administrativo y/o verificación de identidad; no se modifica aquí.
 
 ## Migration Plan
 

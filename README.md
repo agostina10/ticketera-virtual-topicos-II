@@ -286,7 +286,7 @@ Comprende la incorporación de nuevas funcionalidades:
 
 Como funcionalidad complementaria se propone incorporar un chatbot que permita realizar consultas sobre los eventos disponibles utilizando lenguaje natural.
 
-Estado: pendiente de implementación.
+Estado: recomendaciones y caché local implementadas y verificadas; el chatbot continúa fuera del alcance de esta etapa y queda como mejora futura.
 
 ### Etapa III – Escalabilidad
 
@@ -478,6 +478,31 @@ Las bases utilizadas para las pruebas son:
 Después de ejecutar nuevamente las 156 pruebas, se verificó que los usuarios y eventos de prueba eliminados no volvieran a aparecer en las bases principales.
 
 Esta separación permite realizar pruebas sin afectar los datos utilizados para demostrar el funcionamiento de la ticketera.
+
+### Resultados de Etapa II: recomendaciones y caché
+
+Las recomendaciones se generan en el Gateway a partir del historial de **compras activas** del cliente, el catálogo publicado y la disponibilidad que administra Ventas. Los resultados excluyen eventos con alguna compra activa; cuando una devolución total es aprobada y todas las compras asociadas quedan inactivas, el evento vuelve a ser elegible. Las devoluciones pendientes o rechazadas conservan la compra activa y, por lo tanto, la exclusión.
+
+La caché utiliza únicamente memoria local del proceso Gateway y biblioteca estándar de Python. El catálogo utilizado por el recomendador tiene un TTL de 120 segundos y las recomendaciones por cliente/límite uno de 60 segundos. No se almacenan JWT, contraseñas ni historiales completos en claves o logs. Al ser una caché por proceso, no se comparte entre varias instancias; los TTL y la revalidación de disponibilidad reducen la obsolescencia ante cambios externos.
+
+#### Pruebas automatizadas registradas
+
+- **Pruebas nuevas o ampliadas de Etapa II:** cubren preferencias inferidas sólo desde compras activas, exclusión y reincorporación de eventos después de devoluciones, revalidación de entradas cacheadas e invalidaciones de caché tras compras y aprobación de devoluciones.
+- **Pruebas repetidas de regresión:** el conjunto previamente aprobado se ejecutó sobre las bases aisladas `ticketera_gateway_test`, `ticketera_catalogo_test` y `ticketera_ventas_test`; el resultado registrado fue **57 aprobadas y 1 advertencia**. No se repitió durante la documentación posterior porque no hubo cambios funcionales después de esa aprobación.
+
+#### Integración HTTP end-to-end aprobada
+
+El 12 de diciembre de 2026 se ejecutó una validación HTTP contra un entorno temporal administrado por el proyecto, usando únicamente las tres bases `_test` y datos sintéticos con limpieza selectiva posterior. El informe de ejecución se conservó fuera del repositorio para no incorporar identificadores temporales ni información sensible.
+
+La integración verificó:
+
+- `GET /recomendaciones/mias?limite=51` autenticado devuelve `422`.
+- La primera consulta válida registra un **MISS** y la consulta inmediata siguiente un **HIT** de recomendaciones.
+- Una compra confirmada invalida la caché, cambia el asiento de `disponible` a `vendido`, recompone el resultado con **MISS** y excluye el evento comprado.
+- Una devolución pendiente conserva la compra activa, mantiene el inventario vendido y conserva la exclusión.
+- La aprobación de la devolución invalida la caché, deja la compra inactiva, restaura el inventario a `disponible`, fuerza una nueva recomposición con **MISS** y vuelve elegible el evento.
+
+Los logs de observabilidad confirmaron eventos `hit`, `miss`, `stored` e `invalidated` de la caché sin registrar credenciales, JWT ni historiales completos. La limpieza eliminó solamente los usuarios, eventos, asientos, compra, operación y devolución sintéticos de la ejecución, y se verificó la identidad de las tres bases de prueba antes y después de limpiar.
 
 ## 14. Control de versiones e integración continua
 

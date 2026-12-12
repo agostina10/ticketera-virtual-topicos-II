@@ -7,7 +7,7 @@ Generar recomendaciones personalizadas para clientes autenticados a partir del h
 ## ADDED Requirements
 
 ### Requirement: Recomendaciones inferidas del historial
-El Gateway MUST generar recomendaciones personalizadas para un cliente autenticado infiriendo preferencias de categorías, ciudades y características observables de los eventos presentes en su historial de compras, sin requerir formulario ni persistencia manual de preferencias.
+El Gateway MUST generar recomendaciones personalizadas para un cliente autenticado infiriendo preferencias de categorías, ciudades y características observables de eventos con compras activas, sin requerir formulario ni persistencia manual de preferencias y sin eliminar el historial completo de compras.
 
 #### Scenario: Recomendaciones válidas
 - **GIVEN** el cliente tiene compras previas y existen eventos publicados disponibles
@@ -31,6 +31,16 @@ El Gateway MUST excluir eventos ya comprados por el cliente, vencidos, no public
 - **GIVEN** existe un resultado cacheado y un evento se agotó o el cliente lo compró posteriormente
 - **WHEN** el Gateway responde recomendaciones
 - **THEN** consulta historial y disponibilidad vigentes y excluye ese evento
+
+#### Scenario: Devolución total aprobada
+- **GIVEN** todas las compras del cliente para un evento fueron devueltas y están inactivas
+- **WHEN** el evento sigue publicado, futuro y disponible
+- **THEN** vuelve a ser elegible y no aporta preferencias por esas compras devueltas
+
+#### Scenario: Devolución parcial, pendiente o rechazada
+- **GIVEN** existe al menos una compra activa para el evento, incluso si otra entrada fue devuelta o tiene una devolución pendiente o rechazada
+- **WHEN** se calculan o revalidan recomendaciones
+- **THEN** el evento permanece excluido
 
 ### Requirement: Consulta mediante APIs
 El Gateway MUST obtener catálogo, historial y disponibilidad mediante las APIs de los servicios propietarios y MUST NOT leer directamente bases ajenas.

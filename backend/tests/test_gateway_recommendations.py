@@ -28,7 +28,7 @@ def test_ranking_infiere_preferencias_y_aplica_desempates_estables():
         evento(12, categoria="Música", ciudad="Rosario", fecha="2026-12-15T20:00:00"),
         evento(13, categoria="Música", ciudad="CABA", fecha="2026-12-18T20:00:00"),
     ]
-    compras = [{"evento_id": 10}]
+    compras = [{"evento_id": 10, "activa": True}]
     resultado = recommendations.rankear_recomendaciones(
         eventos,
         compras,
@@ -71,7 +71,7 @@ def test_ranking_normaliza_preferencias_individuales_y_desempata_por_id(
 ):
     resultado = recommendations.rankear_recomendaciones(
         [comprado, *candidatas],
-        [{"evento_id": 1}],
+        [{"evento_id": 1, "activa": True}],
         {"1": True, "2": True, "3": True},
         AHORA,
     )
@@ -89,7 +89,10 @@ def test_ranking_excluye_comprados_no_publicados_agotados_vencidos_y_eventos_his
         evento(5, categoria="Teatro", ciudad="La Plata"),
         evento(6, fecha="2026-12-07T12:00:00+00:00"),
     ]
-    compras = [{"evento_id": 1}, {"evento_id": 99}]
+    compras = [
+        {"evento_id": 1, "activa": True},
+        {"evento_id": 99, "activa": True},
+    ]
     resultado = recommendations.rankear_recomendaciones(
         eventos,
         compras,
@@ -159,7 +162,7 @@ def test_clientes_http_reutilizan_contratos_y_reenvian_jwt(monkeypatch):
             if url.endswith("/eventos"):
                 return Respuesta({"eventos": [evento(1), evento(2, categoria="Teatro")]})
             if url.endswith("/compras/mias"):
-                return Respuesta({"compras": [{"evento_id": 1}]})
+                return Respuesta({"compras": [{"evento_id": 1, "activa": True}]})
             return Respuesta({
                 "disponibilidad": {"1": True, "2": True},
                 "entradas_disponibles": {"1": 4, "2": 2},
@@ -243,7 +246,7 @@ def test_ttl_vencidos_recomponen_con_catalogo_y_ventas_por_http(monkeypatch):
             if url.endswith("/eventos"):
                 return Respuesta({"eventos": [evento(1), evento(2, categoria="Teatro")]})
             if url.endswith("/compras/mias"):
-                return Respuesta({"compras": [{"evento_id": 1}]})
+                return Respuesta({"compras": [{"evento_id": 1, "activa": True}]})
             return Respuesta({
                 "disponibilidad": {"1": True, "2": True},
                 "entradas_disponibles": {"1": 4, "2": 2},
@@ -279,3 +282,74 @@ def test_ttl_vencidos_recomponen_con_catalogo_y_ventas_por_http(monkeypatch):
         ("http://ventas.test/compras/mias", {"Authorization": "Bearer jwt-prueba"}, None),
         ("http://ventas.test/eventos/disponibilidad", None, {"ids": [1, 2]}),
     ]
+
+
+def test_ranking_usa_solo_compras_activas_para_exclusion_y_preferencias():
+    eventos = [
+        evento(1, categoria="Música", ciudad="CABA"),
+        evento(2, categoria="Música", ciudad="CABA", fecha="2026-12-21T20:00:00"),
+        evento(3, categoria="Teatro", ciudad="Rosario", fecha="2026-12-22T20:00:00"),
+    ]
+
+    resultado = recommendations.rankear_recomendaciones(
+        eventos,
+        [{"evento_id": 1, "activa": False}],
+        {"1": 2, "2": 2, "3": 2},
+        AHORA,
+    )
+
+    assert [recomendacion.evento["id"] for recomendacion in resultado] == [1, 2, 3]
+    assert all(
+        recomendacion.motivo == "Evento próximo disponible"
+        for recomendacion in resultado
+    )
+
+
+@pytest.mark.parametrize(
+    "compras, esperado",
+    [
+        pytest.param(
+            [{"evento_id": 1, "activa": True}],
+            [2],
+            id="compra-activa",
+        ),
+        pytest.param(
+            [
+                {"evento_id": 1, "activa": False},
+                {"evento_id": 1, "activa": False},
+            ],
+            [1, 2],
+            id="devolucion-total",
+        ),
+        pytest.param(
+            [
+                {"evento_id": 1, "activa": False},
+                {"evento_id": 1, "activa": True},
+            ],
+            [2],
+            id="devolucion-parcial",
+        ),
+        pytest.param(
+            [{"evento_id": 1, "activa": True, "devolucion": {"estado": "pendiente"}}],
+            [2],
+            id="devolucion-pendiente",
+        ),
+        pytest.param(
+            [{"evento_id": 1, "activa": True, "devolucion": {"estado": "rechazada"}}],
+            [2],
+            id="devolucion-rechazada",
+        ),
+    ],
+)
+def test_ranking_aplica_semantica_de_compra_activa_por_estado_de_devolucion(
+    compras,
+    esperado,
+):
+    resultado = recommendations.rankear_recomendaciones(
+        [evento(1), evento(2, fecha="2026-12-21T20:00:00")],
+        compras,
+        {"1": 2, "2": 2},
+        AHORA,
+    )
+
+    assert [recomendacion.evento["id"] for recomendacion in resultado] == esperado

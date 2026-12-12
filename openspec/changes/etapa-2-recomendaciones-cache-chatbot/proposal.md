@@ -7,8 +7,8 @@ La Etapa II debe incorporar recomendaciones personalizadas y una estrategia de c
 ## What Changes
 
 - Implementar el motor de recomendaciones dentro del API Gateway, reutilizando HTTP hacia Catálogo y Ventas y sin acceso directo a sus bases PostgreSQL.
-- Generar recomendaciones para clientes autenticados a partir de su historial de compras: categorías, ciudades y características observables de los eventos adquiridos.
-- Excluir eventos ya comprados, no publicados, agotados, eliminados o vencidos; para clientes sin historial, recomendar eventos próximos y disponibles.
+- Generar recomendaciones para clientes autenticados a partir de sus compras activas: categorías, ciudades y características observables de los eventos con entradas vigentes, conservando el historial completo de Ventas.
+- Excluir eventos con al menos una compra activa del cliente, no publicados, agotados, eliminados o vencidos; una devolución total aprobada vuelve elegible el evento y una devolución parcial, pendiente o rechazada conserva la exclusión.
 - Revalidar disponibilidad contra Ventas cada vez que se recomponga un resultado, sin convertir la caché en una fuente de verdad para compras.
 - Incorporar una sección frontend «Recomendados para vos» con las tarjetas y enlaces existentes, sin agregar una pantalla ni un formulario manual de preferencias.
 - Incorporar una caché local en memoria, acotada y protegida para concurrencia, construida con la biblioteca estándar de Python.

@@ -375,6 +375,59 @@ def test_solicitud_devolucion_parcial_en_plazo_y_sin_liberar_inventario(
         assert session.get(models.Compra, 1002).activa is True
 
 
+@pytest.mark.parametrize(
+    "payload_motivo",
+    [
+        pytest.param({}, id="ausente"),
+        pytest.param({"motivo": ""}, id="vacio"),
+        pytest.param({"motivo": "   "}, id="solo-espacios"),
+    ],
+)
+def test_solicitud_devolucion_requiere_motivo_no_vacio(
+    ventas_database,
+    monkeypatch,
+    payload_motivo,
+):
+    client, main, session_factory, models = ventas_database
+    with session_factory.begin() as session:
+        session.add(models.Asiento(
+            id=1003,
+            evento_id=1003,
+            nombre="A1",
+            estado="vendido",
+            precio_unitario=100,
+        ))
+        crear_compra_activa(
+            session,
+            models,
+            compra_id=1003,
+            operacion_id=1003,
+            evento_id=1003,
+            cliente_id=42,
+            tipo="numerada",
+            asiento_id=1003,
+        )
+    monkeypatch.setattr(
+        main,
+        "obtener_inicio_evento",
+        lambda _: pytest.fail("No debe consultar Catálogo con un motivo inválido"),
+    )
+
+    respuesta = client.post(
+        "/devoluciones",
+        headers={"Authorization": f"Bearer {crear_token()}"},
+        json={
+            "operation_id": "dev-sin-motivo",
+            "compra_ids": [1003],
+            **payload_motivo,
+        },
+    )
+
+    assert respuesta.status_code == 422
+    with session_factory() as session:
+        assert session.query(models.Devolucion).count() == 0
+
+
 def test_solicitud_devolucion_admite_el_limite_exacto_de_24_horas(
     ventas_database,
 ):

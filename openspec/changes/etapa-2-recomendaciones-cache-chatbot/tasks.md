@@ -29,7 +29,8 @@
 - [x] 4.1 Añadir pruebas unitarias del ranking para categorías/ciudades inferidas, exclusiones, fechas, empates y fallback; verificar resultados deterministas.
 - [x] 4.2 Añadir pruebas de integración del Gateway con Catálogo y Ventas para historial, disponibilidad, errores de upstream, caché e invalidaciones; verificar contratos HTTP sin bases de producción.
 - [x] 4.3 Ejecutar y registrar pruebas de regresión de catálogo, inventario, compras, concurrencia, idempotencia e historial sobre las bases `_test`; verificar que datos y contratos de Etapa I se preservan.
-- [ ] 4.4 Actualizar README y bitácora con alcance obligatorio del profesor, decisiones técnicas, política de caché, límites de proceso único, pruebas y mejora futura de chatbot; verificar que no se indiquen instalaciones o servicios no utilizados.
+- [x] 4.4 Actualizar README y bitácora con alcance obligatorio del profesor, decisiones técnicas, política de caché, límites de proceso único, pruebas y mejora futura de chatbot; verificar que no se indiquen instalaciones o servicios no utilizados.
+- [x] 4.5 Ajustar recomendaciones para usar exclusivamente compras activas en inferencia, ranking y revalidación cacheada; verificar devolución total, parcial, pendiente y rechazada sin alterar el historial completo de Ventas.
 
 ## Workflow follow-up
 
@@ -37,3 +38,4 @@
 - No ejecutar migraciones ni modificar bases de datos para esta Etapa II: las preferencias se infieren del historial existente.
 - No archivar el change hasta completar y verificar las 20 tareas, revisar documentación y preservar las regresiones de Etapa I.
 - Mantener fuera del alcance chatbot, devoluciones, colas, búsqueda avanzada y Etapa III.
+- Mantener como pendiente prioritario de seguridad la asignación de roles privilegiados por registro público basado en dominio de correo; no resolverla en esta change.

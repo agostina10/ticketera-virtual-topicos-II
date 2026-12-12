@@ -75,8 +75,8 @@ def inferir_preferencias(
     categorias: Counter[str] = Counter()
     ciudades: Counter[str] = Counter()
 
-    for compra in compras:
-        if not isinstance(compra, dict) or type(compra.get("evento_id")) is not int:
+    for compra in compras_activas(compras):
+        if type(compra.get("evento_id")) is not int:
             continue
         evento = eventos_por_id.get(compra["evento_id"])
         if evento is None:
@@ -89,6 +89,24 @@ def inferir_preferencias(
             ciudades[ciudad] += 1
 
     return Preferencias(categorias=categorias, ciudades=ciudades)
+
+
+def compras_activas(compras: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Conserva solo asignaciones vigentes para preferencias y exclusión."""
+    return [
+        compra
+        for compra in compras
+        if isinstance(compra, dict) and compra.get("activa") is True
+    ]
+
+
+def eventos_con_compras_activas(compras: list[dict[str, Any]]) -> set[int]:
+    """Devuelve eventos con al menos una entrada vigente del cliente."""
+    return {
+        compra["evento_id"]
+        for compra in compras_activas(compras)
+        if type(compra.get("evento_id")) is int
+    }
 
 
 def es_elegible(
@@ -141,11 +159,7 @@ def rankear_recomendaciones(
         ahora = ahora.astimezone(timezone.utc)
 
     preferencias = inferir_preferencias(compras, eventos_publicados)
-    eventos_comprados = {
-        compra["evento_id"]
-        for compra in compras
-        if isinstance(compra, dict) and type(compra.get("evento_id")) is int
-    }
+    eventos_comprados = eventos_con_compras_activas(compras)
     candidatas: list[tuple[int, datetime, int, dict[str, Any], str]] = []
 
     for evento in eventos_publicados:
@@ -373,11 +387,7 @@ def _revalidar_recomendaciones(
 ) -> list[Recomendacion]:
     """Descarta recomendaciones cacheadas compradas, vencidas o ya agotadas."""
     compras = consultar_historial_propio(ventas_url, token)
-    eventos_comprados = {
-        compra["evento_id"]
-        for compra in compras
-        if isinstance(compra, dict) and type(compra.get("evento_id")) is int
-    }
+    eventos_comprados = eventos_con_compras_activas(compras)
     ids = [
         recomendacion.evento["id"]
         for recomendacion in recomendaciones

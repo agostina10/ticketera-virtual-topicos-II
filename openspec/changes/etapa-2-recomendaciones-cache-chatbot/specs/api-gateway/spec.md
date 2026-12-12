@@ -20,6 +20,11 @@ El Gateway MUST conservar las rutas existentes y agregar recomendaciones persona
 - **WHEN** solicita recomendaciones
 - **THEN** Gateway devuelve 422 sin consultar servicios propietarios
 
+#### Scenario: Historial con compras devueltas
+- **GIVEN** Ventas informa compras históricas activas e inactivas del cliente
+- **WHEN** Gateway compone o revalida recomendaciones
+- **THEN** conserva el historial completo en el contrato de Ventas y usa solo compras activas para excluir eventos y derivar preferencias
+
 ## ADDED Requirements
 
 ### Requirement: Recomendaciones exclusivas de clientes

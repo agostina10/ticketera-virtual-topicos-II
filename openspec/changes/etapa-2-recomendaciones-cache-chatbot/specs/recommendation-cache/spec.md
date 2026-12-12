@@ -32,6 +32,11 @@ La caché MUST usar TTL mediante reloj monotónico, capacidad máxima e invalida
 - **WHEN** finaliza la operación confirmada
 - **THEN** invalida las recomendaciones pertinentes y, para cambios de evento, el catálogo local y recomendaciones dependientes
 
+#### Scenario: Revalidación tras devolución aprobada
+- **GIVEN** existe una recomendación cacheada y el historial vigente contiene una compra devuelta con `activa=false`
+- **WHEN** el Gateway revalida la entrada con disponibilidad vigente
+- **THEN** conserva o devuelve elegible el evento si no quedan compras activas para ese evento
+
 #### Scenario: Capacidad máxima
 - **GIVEN** la caché alcanzó su máximo configurado de entradas
 - **WHEN** se agrega una nueva entrada

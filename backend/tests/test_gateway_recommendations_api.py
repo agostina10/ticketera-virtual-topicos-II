@@ -141,7 +141,7 @@ def test_cache_hit_revalida_historial_y_disponibilidad(monkeypatch):
     monkeypatch.setattr(
         recommendations,
         "consultar_historial_propio",
-        lambda _url, _token: llamadas.append("historial") or [{"evento_id": 71}],
+        lambda _url, _token: llamadas.append("historial") or [{"evento_id": 71, "activa": True}],
     )
     monkeypatch.setattr(
         recommendations,
@@ -198,6 +198,46 @@ def test_cache_hit_expone_disponibilidad_vigente_para_la_etiqueta(monkeypatch):
     assert len(resultado) == 1
     assert resultado[0].evento["disponible"] is True
     assert resultado[0].evento["entradas_disponibles"] == 2
+
+
+def test_cache_hit_revalida_compra_devuelta_como_elegible(monkeypatch):
+    recommendations = importlib.import_module("gateway.recommendations")
+    cache_module = importlib.import_module("gateway.recommendation_cache")
+    cache = cache_module.InMemoryCache()
+    cache.set(
+        cache_module.recommendations_cache_key(42, 10),
+        [recommendations.Recomendacion(
+            evento={
+                "id": 71,
+                "nombre": "Concierto",
+                "fecha": "2027-01-01T20:00:00+00:00",
+                "estado": "publicado",
+            },
+            motivo="Evento próximo disponible",
+        )],
+        60,
+    )
+    monkeypatch.setattr(
+        recommendations,
+        "consultar_historial_propio",
+        lambda *_: [{"evento_id": 71, "activa": False}],
+    )
+    monkeypatch.setattr(
+        recommendations,
+        "consultar_disponibilidad_consolidada",
+        lambda *_: {"71": 2},
+    )
+
+    resultado = recommendations.recomponer_recomendaciones_cacheadas(
+        "http://catalogo.test",
+        "http://ventas.test",
+        "jwt-prueba",
+        42,
+        10,
+        cache=cache,
+    )
+
+    assert [recomendacion.evento["id"] for recomendacion in resultado] == [71]
 
 
 def test_frontend_eventos_contiene_secciones_y_carga_no_bloqueante():

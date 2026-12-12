@@ -58,6 +58,25 @@ def test_claves_versionadas_normalizan_limite_y_aislan_clientes():
         recommendation_cache.recommendations_cache_key(0, 10)
 
 
+def test_recomendaciones_vencen_exactamente_a_los_60_segundos_con_reloj_controlado():
+    clock = Clock()
+    cache = recommendation_cache.InMemoryCache(clock=clock)
+    key = recommendation_cache.recommendations_cache_key(42, 10)
+    resultado = ["recomendacion-cacheada"]
+
+    cache.set(
+        key,
+        resultado,
+        recommendation_cache.RECOMENDACIONES_TTL_SECONDS,
+    )
+
+    clock.value = recommendation_cache.RECOMENDACIONES_TTL_SECONDS - 0.001
+    assert cache.get(key) == resultado
+
+    clock.value = recommendation_cache.RECOMENDACIONES_TTL_SECONDS
+    assert cache.get(key) is None
+
+
 def test_catalogo_cachea_con_ttl_expulsa_por_capacidad_y_vence(monkeypatch):
     clock = Clock()
     cache = recommendation_cache.InMemoryCache(max_entries=1, clock=clock)
@@ -93,7 +112,7 @@ def test_recomposicion_cacheada_no_cachea_historial_ni_disponibilidad(monkeypatc
     monkeypatch.setattr(
         recommendations,
         "consultar_historial_propio",
-        lambda _url, _token: llamadas.append("historial") or [{"evento_id": 1}],
+        lambda _url, _token: llamadas.append("historial") or [{"evento_id": 1, "activa": True}],
     )
     monkeypatch.setattr(
         recommendations,
