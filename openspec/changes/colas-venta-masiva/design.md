@@ -6,19 +6,20 @@ Las compras existentes ya son atómicas e idempotentes en Ventas. Para eventos d
 
 ## Goals / Non-Goals
 
-**Goals:** cola PostgreSQL durable, FIFO por evento, worker recuperable, consulta de posición, notificación, expiración, límites e idempotencia.
+**Goals:** cola PostgreSQL durable, FIFO por evento, turnos temporales, consulta de posición, notificación, expiración, límites e idempotencia.
 
 **Non-Goals:** Redis, RabbitMQ, Docker, orden global entre eventos, reserva prolongada de inventario, reemplazo de la validación final de Ventas o cambios de código en esta planificación.
 
 ## Decisions
 
-- **Modelo durable:** una tabla de solicitudes conserva evento, cliente, operation_id, payload canónico, secuencia por evento, estado, vencimiento, intentos y resultado. Un índice único `(cliente_id, operation_id)` evita admisiones duplicadas.
-- **FIFO por evento:** la secuencia se asigna transaccionalmente al admitir. El worker reclama solo la solicitud pendiente más antigua elegible de cada evento con bloqueo que evite doble procesamiento.
-- **Estados:** `pendiente`, `procesando`, `confirmada`, `rechazada`, `expirada` y `fallida_reintentable`; los estados terminales preservan resultado y son consultables.
-- **Worker:** un proceso asíncrono interno o comando separado consulta PostgreSQL, recupera reclamos vencidos y reintenta fallos transitorios. Al despachar, reutiliza `operation_id` y la API de compra existente.
+- **Modelo durable:** configuración por evento y solicitudes persistentes con `evento_id`, cliente, `operation_id`, secuencia, estado, creación y vencimiento. La unicidad `(cliente_id, operation_id)` evita admisiones duplicadas.
+- **FIFO por evento:** la secuencia se asigna transaccionalmente bajo un advisory lock PostgreSQL por evento. Las promociones respetan el orden y no imponen orden global entre eventos.
+- **Estados:** `esperando`, `habilitado`, `comprando`, `comprado`, `cancelado` y `vencido`. Los terminales preservan trazabilidad y sólo el propietario puede consultarlos.
+- **Turno y expiración:** no se reserva inventario. La promoción entrega hasta `capacidad_simultanea` turnos que vencen tras `duracion_turno_segundos`; una operación de ingreso, consulta, cancelación o compra vence y promueve solicitudes de forma transaccional y recuperable tras reinicios, sin worker externo.
+- **Compra:** Ventas exige un turno habilitado para un evento con cola activa, cambia transitoriamente a `comprando` y lo libera como `comprado` al confirmar. Una repetición idempotente de una compra ya registrada conserva su resultado sin requerir otro turno.
 - **Notificación:** se propone Server-Sent Events (SSE) desde Gateway por su modelo unidireccional servidor-cliente y compatibilidad HTTP; polling autenticado es el respaldo. WebSocket se difiere hasta necesitar mensajes bidireccionales.
 - **Backpressure:** máximo configurable de pendientes por evento y límite de antigüedad. Al alcanzar el máximo, Gateway responde rechazo explícito, sin descartar solicitudes ya admitidas.
-- **Activación propuesta, pendiente:** activación manual por administrador por evento antes del inicio de una venta masiva. La activación automática por umbral de tráfico se reserva para una change posterior con métricas aprobadas.
+- **Activación:** un administrador activa o desactiva la cola por evento y configura simultaneidad, máximo pendiente y duración. Los valores iniciales son 1 cliente simultáneo, 100 pendientes y 600 segundos. La activación automática por umbral de tráfico se reserva para una change posterior.
 
 ## Risks / Trade-offs
 
@@ -28,13 +29,12 @@ Las compras existentes ya son atómicas e idempotentes en Ventas. Para eventos d
 
 ## Migration Plan
 
-1. Aprobar política de activación, TTL, tamaño máximo e intentos.
-2. Crear migraciones de cola y configuración por evento en bases `_test`.
-3. Implementar admisión, worker, consulta y notificación sin retirar la compra directa.
-4. Someter a fallos simulados, reintentos, saturación y concurrencia antes de habilitar por evento.
+1. Activación manual por administrador con valores iniciales explícitos.
+2. Crear y aplicar la migración de cola sólo en `ticketera_ventas_test`.
+3. Implementar admisión, promoción transaccional, consulta, polling y SSE sin retirar la compra directa.
+4. Someter a expiración, cancelación, saturación, concurrencia e idempotencia antes de habilitar por evento.
 
 ## Open Questions
 
-- Aprobar activación manual por administrador como primera versión.
-- Definir valores iniciales de TTL, capacidad por evento, reintentos y tiempo de reclamación del worker.
-- Confirmar si el cliente puede cancelar una solicitud pendiente; se propone excluirlo inicialmente.
+- La compra no se despacha automáticamente: el cliente usa el turno para elegir y confirmar entradas.
+- El SSE requiere un cliente que pueda enviar autorización; el mockup utiliza polling autenticado de 3 segundos como respaldo compatible.

@@ -678,6 +678,113 @@ def test_cuenta_desactivada_no_inicia_sesion_ni_usa_jwt_previo(gateway_store):
     assert perfil.json()["detail"] == "La cuenta está desactivada"
 
 
+def test_cola_gateway_sse_reconexion_respaldo_y_autorizacion(
+    gateway_store,
+    monkeypatch,
+):
+    _, models, session_factory = gateway_store
+    main = importlib.import_module("gateway.main")
+    seguridad = importlib.import_module("app.seguridad")
+    with session_factory.begin() as session:
+        session.add_all([
+            models.Usuario(id=301, nombre="Cliente", email="cliente-cola@example.com", rol="cliente", contrasena_hash="hash"),
+            models.Usuario(id=302, nombre="Otro", email="otro-cola@example.com", rol="cliente", contrasena_hash="hash"),
+            models.Usuario(id=303, nombre="Inactivo", email="inactivo-cola@example.com", rol="cliente", contrasena_hash="hash", activo=False),
+            models.Usuario(id=304, nombre="Admin", email="admin-cola@administrador.tkt.com", rol="administrador", contrasena_hash="hash"),
+        ])
+
+    class Respuesta:
+        def __init__(self, status_code, contenido):
+            self.status_code = status_code
+            self.contenido = contenido
+
+        def json(self):
+            return self.contenido
+
+    consultas = iter([
+        {"solicitud": {"id": 17, "estado": "esperando", "posicion": 2}},
+        {"solicitud": {"id": 17, "estado": "habilitado", "posicion": None}},
+        {"solicitud": {"id": 17, "estado": "comprado", "posicion": None}},
+        {"solicitud": {"id": 17, "estado": "comprado", "posicion": None}},
+    ])
+    llamadas = []
+
+    def servicio(metodo, url, token, json_body=None):
+        llamadas.append((metodo, url, token, json_body))
+        cliente_id = int(seguridad.verificar_token(token)["sub"])
+        if cliente_id == 302 and "/colas/17" in url:
+            return Respuesta(404, {"detail": "Solicitud de cola no encontrada"})
+        if metodo == "GET" and url.endswith("/colas/17"):
+            return Respuesta(200, next(consultas))
+        if metodo == "DELETE" and url.endswith("/colas/17"):
+            return Respuesta(404, {"detail": "Solicitud de cola no encontrada"})
+        return Respuesta(200, {"evento_id": 91, "habilitada": True})
+
+    monkeypatch.setattr(main, "_solicitar_servicio", servicio)
+    monkeypatch.setattr(main.time, "sleep", lambda _: None)
+    cliente_headers = _headers(seguridad, 301, "cliente")
+    otro_headers = _headers(seguridad, 302, "cliente")
+    inactivo_headers = _headers(seguridad, 303, "cliente")
+    admin_headers = _headers(seguridad, 304, "administrador")
+
+    with TestClient(main.app) as client:
+        respaldo = client.get("/colas/17", headers=cliente_headers)
+        stream = client.get("/colas/17/eventos", headers=cliente_headers)
+        reconexion = client.get("/colas/17/eventos", headers=cliente_headers)
+        consulta_ajena = client.get("/colas/17", headers=otro_headers)
+        cancelacion_ajena = client.delete("/colas/17", headers=otro_headers)
+        configurar_cliente = client.put(
+            "/administrador/eventos/91/cola",
+            headers=cliente_headers,
+            json={"habilitada": True},
+        )
+        configurar_admin = client.put(
+            "/administrador/eventos/91/cola",
+            headers=admin_headers,
+            json={"habilitada": True},
+        )
+        bloqueadas = [
+            client.post("/eventos/91/cola", headers=inactivo_headers, json={"operation_id": "inactivo"}),
+            client.get("/colas/17", headers=inactivo_headers),
+            client.delete("/colas/17", headers=inactivo_headers),
+            client.get("/colas/17/eventos", headers=inactivo_headers),
+        ]
+
+    assert respaldo.status_code == 200
+    assert respaldo.json()["solicitud"]["estado"] == "esperando"
+    assert stream.headers["content-type"].startswith("text/event-stream")
+    assert "event: estado" in stream.text
+    assert '"estado": "habilitado"' in stream.text
+    assert '"estado": "comprado"' in stream.text
+    assert reconexion.status_code == 200
+    assert reconexion.text.count("event: estado") == 1
+    assert '"estado": "comprado"' in reconexion.text
+    assert consulta_ajena.status_code == 404
+    assert cancelacion_ajena.status_code == 404
+    assert configurar_cliente.status_code == 403
+    assert configurar_admin.status_code == 200
+    assert all(respuesta.status_code == 403 for respuesta in bloqueadas)
+    assert all(respuesta.json()["detail"] == "La cuenta está desactivada" for respuesta in bloqueadas)
+    assert not any(token == inactivo_headers["Authorization"].removeprefix("Bearer ") for _, _, token, _ in llamadas)
+
+
+def test_navegacion_administrativa_expone_y_protege_panel_de_colas():
+    from pathlib import Path
+
+    raiz = Path(__file__).resolve().parents[2] / "mockups"
+    auth_ui = (raiz / "auth-ui.js").read_text(encoding="utf-8")
+    panel = (raiz / "colas-admin.html").read_text(encoding="utf-8")
+
+    assert 'queuesLink.href = "colas-admin.html"' in auth_ui
+    assert 'queuesLink.hidden = !administrator' in auth_ui
+    assert '["usuarios.html", "colas-admin.html"].includes(currentPage)' in auth_ui
+    assert 'href="usuarios.html"' in panel
+    assert 'href="styles.css"' in panel
+    assert 'href="auth-ui.js"' not in panel
+    assert 'src="auth-ui.js"' in panel
+    assert '"/administrador/eventos/${evento.id}/cola"' in panel
+
+
 def test_administrador_consulta_compras_y_elimina_solo_sin_referencias(
     gateway_store,
     monkeypatch,

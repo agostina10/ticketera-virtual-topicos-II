@@ -85,9 +85,19 @@
               <p class="eyebrow">Disponibilidad de entradas</p>
               <h2>Elegí tu lugar</h2>
               <p class="price">$${Math.round(evento.precio)} <small>desde</small></p>
-              ${disponible ? `<a class="button" style="width:100%" href="entradas.html?id=${evento.id}">Seleccionar entradas</a>` : `<button class="button" style="width:100%" disabled>Entradas agotadas</button>`}
+               ${disponible ? `<a class="button" style="width:100%" id="continuar-compra" href="entradas.html?id=${evento.id}">Seleccionar entradas</a><p class="form-note" id="estado-cola" role="status"></p>` : `<button class="button" style="width:100%" disabled>Entradas agotadas</button>`}
             </aside>
           </div>`;
+        if (disponible) {
+          const colaRespuesta = await fetch(`${API}/eventos/${id}/cola`);
+          const cola = colaRespuesta.ok ? await colaRespuesta.json() : {habilitada:false};
+          if (cola.habilitada) {
+            const enlace = document.getElementById("continuar-compra");
+            enlace.href = `cola.html?id=${evento.id}`;
+            enlace.textContent = "Ingresar a la cola virtual";
+            document.getElementById("estado-cola").textContent = `Cola activa · hasta ${cola.capacidad_simultanea} cliente(s) pueden comprar simultáneamente.`;
+          }
+        }
       } catch (error) {
         contenedor.innerHTML = `<p><a class="text-link" href="index.html">← Volver a eventos</a></p><p class="form-note">${error.message}</p>`;
       }

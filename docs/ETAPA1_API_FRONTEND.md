@@ -275,6 +275,43 @@ La suite reportó una advertencia deprecada de `starlette.testclient` sobre
 
 ## APIs públicas principales
 
+### Cola virtual para eventos masivos
+
+La revisión de Ventas `0005_ventas_colas_eventos` agrega una configuración de
+cola por evento y solicitudes persistentes. Fue aplicada y validada únicamente
+en `ticketera_ventas_test`; no se conectó, migró ni modificó `ticketera_ventas`
+ni otra base real.
+
+Un administrador configura la cola de un evento con `PUT
+/administrador/eventos/{id}/cola`. La configuración contiene `habilitada`,
+`capacidad_simultanea`, `maximo_pendientes` y `duracion_turno_segundos`. Los
+valores iniciales son 1 cliente simultáneo, 100 solicitudes pendientes y un
+turno de 600 segundos. Desactivar la cola conserva las solicitudes históricas
+pero las compras nuevas recuperan el flujo directo habitual.
+
+Un cliente autenticado entra mediante `POST /eventos/{id}/cola` con un
+`operation_id`; el resultado es idempotente por cliente y operación. `GET
+/colas/{solicitud_id}` devuelve exclusivamente la solicitud propia, su estado,
+posición vigente y vencimiento; `DELETE /colas/{solicitud_id}` cancela una
+espera o un turno habilitado. Cuando una cola llega al máximo pendiente, el
+servidor devuelve `429` sin crear otra solicitud. Gateway también expone
+`GET /colas/{solicitud_id}/eventos` como SSE autenticado y el mockup usa polling
+autenticado cada tres segundos como alternativa compatible con el encabezado
+Bearer.
+
+Ventas controla el turno junto al inventario: para un evento con cola activa,
+`POST /compras` requiere que el mismo cliente tenga un turno habilitado. La
+compra conserva la transacción e idempotencia existentes; al confirmarse marca
+la solicitud como comprada y libera el cupo, mientras que un conflicto de
+inventario conserva el turno hasta su vencimiento o cancelación. Los eventos
+sin cola no cambian su flujo de compra.
+
+El panel `mockups/colas-admin.html` conserva la estética del sitio y permite
+consultar, activar o desactivar la cola de cada evento con los parámetros
+configurables. El panel de administración de usuarios existente no se pudo
+editar en esta sesión por un bloqueo de archivo local de Windows; no se forzó
+el acceso ni se alteró ese archivo.
+
 | Método | Ruta | Uso |
 |---|---|---|
 | POST | `/usuarios` | Registro público |

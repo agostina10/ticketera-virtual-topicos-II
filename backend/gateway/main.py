@@ -1,4 +1,8 @@
 import re
+import time
+import json
+import json
+from urllib.parse import quote
 from fastapi import File, UploadFile, Response
 import os
 from fastapi.middleware.cors import CORSMiddleware
@@ -7,7 +11,7 @@ import httpx
 from pydantic import BaseModel, EmailStr, Field
 from fastapi import Depends, FastAPI, HTTPException, Path, Query
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy.exc import IntegrityError
 
@@ -355,6 +359,17 @@ class ActualizacionRolUsuario(BaseModel):
 
 class ActualizacionEstadoUsuario(BaseModel):
     activo: bool
+
+
+class ConfiguracionColaEvento(BaseModel):
+    habilitada: bool
+    capacidad_simultanea: int = Field(default=1, gt=0, le=100)
+    maximo_pendientes: int = Field(default=100, gt=0, le=10_000)
+    duracion_turno_segundos: int = Field(default=600, ge=60, le=3_600)
+
+
+class IngresoColaEvento(BaseModel):
+    operation_id: str = Field(min_length=1)
 
 
 @app.get(
@@ -865,6 +880,103 @@ def comprar_entrada(
         status_code=respuesta.status_code,
         content=contenido,
     )
+
+
+@app.get("/eventos/{evento_id}/cola")
+def consultar_cola_evento(evento_id: int = Path(gt=0)):
+    respuesta = _solicitar_servicio("GET", f"{VENTAS_URL}/eventos/{evento_id}/cola", "")
+    _validar_respuesta_servicio(respuesta, "Ventas", (200,))
+    return _leer_respuesta_json(respuesta, "Ventas")
+
+
+@app.put("/administrador/eventos/{evento_id}/cola")
+def configurar_cola_evento(
+    configuracion: ConfiguracionColaEvento,
+    evento_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("administrador")),
+    credenciales: HTTPAuthorizationCredentials = Depends(autenticacion_bearer),
+):
+    _ = usuario
+    respuesta = _solicitar_servicio(
+        "PUT",
+        f"{VENTAS_URL}/administrador/eventos/{evento_id}/cola",
+        credenciales.credentials,
+        jsonable_encoder(configuracion),
+    )
+    _validar_respuesta_servicio(respuesta, "Ventas", (200,))
+    return _leer_respuesta_json(respuesta, "Ventas")
+
+
+@app.post("/eventos/{evento_id}/cola", status_code=201)
+def ingresar_cola_evento(
+    ingreso: IngresoColaEvento,
+    evento_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("cliente")),
+    credenciales: HTTPAuthorizationCredentials = Depends(autenticacion_bearer),
+):
+    _ = usuario
+    respuesta = _solicitar_servicio(
+        "POST",
+        f"{VENTAS_URL}/eventos/{evento_id}/cola?operation_id={quote(ingreso.operation_id, safe='')}",
+        credenciales.credentials,
+    )
+    _validar_respuesta_servicio(respuesta, "Ventas", (200, 201))
+    return JSONResponse(status_code=respuesta.status_code, content=_leer_respuesta_json(respuesta, "Ventas"))
+
+
+def _consultar_solicitud_cola(solicitud_id, token):
+    respuesta = _solicitar_servicio("GET", f"{VENTAS_URL}/colas/{solicitud_id}", token)
+    _validar_respuesta_servicio(respuesta, "Ventas", (200,))
+    return _leer_respuesta_json(respuesta, "Ventas")
+
+
+@app.get("/colas/{solicitud_id}")
+def consultar_solicitud_cola(
+    solicitud_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("cliente")),
+    credenciales: HTTPAuthorizationCredentials = Depends(autenticacion_bearer),
+):
+    _ = usuario
+    return _consultar_solicitud_cola(solicitud_id, credenciales.credentials)
+
+
+@app.delete("/colas/{solicitud_id}")
+def cancelar_solicitud_cola(
+    solicitud_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("cliente")),
+    credenciales: HTTPAuthorizationCredentials = Depends(autenticacion_bearer),
+):
+    _ = usuario
+    respuesta = _solicitar_servicio("DELETE", f"{VENTAS_URL}/colas/{solicitud_id}", credenciales.credentials)
+    _validar_respuesta_servicio(respuesta, "Ventas", (200,))
+    return _leer_respuesta_json(respuesta, "Ventas")
+
+
+@app.get("/colas/{solicitud_id}/eventos")
+def eventos_solicitud_cola(
+    solicitud_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("cliente")),
+    credenciales: HTTPAuthorizationCredentials = Depends(autenticacion_bearer),
+):
+    _ = usuario
+
+    def transmitir():
+        ultimo = None
+        for _ in range(60):
+            try:
+                contenido = _consultar_solicitud_cola(solicitud_id, credenciales.credentials)
+            except HTTPException as error:
+                yield f"event: error\ndata: {json.dumps(jsonable_encoder({'detail': error.detail}))}\n\n"
+                return
+            serializado = jsonable_encoder(contenido)
+            if serializado != ultimo:
+                yield f"event: estado\ndata: {json.dumps(serializado)}\n\n"
+                ultimo = serializado
+            if contenido.get("solicitud", {}).get("estado") in ("comprado", "cancelado", "vencido"):
+                return
+            time.sleep(1)
+
+    return StreamingResponse(transmitir(), media_type="text/event-stream", headers={"Cache-Control": "no-cache"})
 
 
 @app.get("/eventos/{evento_id}/inventario")

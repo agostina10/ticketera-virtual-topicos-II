@@ -38,6 +38,18 @@ from .database import (
     registrar_inventario_evento,
     solicitar_devolucion,
 )
+from .colas import (
+    ColaConflictError,
+    ColaSaturadaError,
+    cancelar_solicitud,
+    compra_ya_confirmada,
+    configurar_cola,
+    consultar_configuracion,
+    consultar_solicitud,
+    finalizar_turno_compra,
+    ingresar_a_cola,
+    reclamar_turno_para_compra,
+)
 
 
 app = FastAPI(
@@ -45,6 +57,13 @@ app = FastAPI(
     version="1.0.0"
 )
 install_http_request_logging(app, "ventas")
+
+
+class ConfiguracionCola(BaseModel):
+    habilitada: bool
+    capacidad_simultanea: int = Field(default=1, gt=0, le=100)
+    maximo_pendientes: int = Field(default=100, gt=0, le=10_000)
+    duracion_turno_segundos: int = Field(default=600, ge=60, le=3_600)
 
 
 @app.get("/health")
@@ -185,7 +204,14 @@ def comprar_entrada(
     except LookupError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
 
+    turno_id = None
+    confirmada = False
     try:
+        if not compra_ya_confirmada(int(usuario["sub"]), solicitud.operation_id):
+            turno_id = reclamar_turno_para_compra(
+                int(usuario["sub"]),
+                solicitud.evento_id,
+            )
         asiento_ids = solicitud.asiento_ids
         if asiento_ids is None and solicitud.asiento_id is not None:
             asiento_ids = [solicitud.asiento_id]
@@ -201,8 +227,11 @@ def comprar_entrada(
             solicitud.zona_id,
             cantidad,
         )
-    except (LookupError, ValueError) as error:
+        confirmada = True
+    except (LookupError, ValueError, ColaConflictError) as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+    finally:
+        finalizar_turno_compra(turno_id, confirmada)
 
     if estado == "idempotente":
         response.status_code = 200
@@ -215,6 +244,66 @@ def comprar_entrada(
         "mensaje": "Compra registrada correctamente",
         "compra": compra,
     }
+
+
+@app.get("/eventos/{evento_id}/cola")
+def obtener_configuracion_cola(evento_id: int = Path(gt=0)):
+    return consultar_configuracion(evento_id)
+
+
+@app.put("/administrador/eventos/{evento_id}/cola")
+def actualizar_configuracion_cola(
+    configuracion: ConfiguracionCola,
+    evento_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("administrador")),
+):
+    _ = usuario
+    return configurar_cola(
+        evento_id,
+        configuracion.habilitada,
+        configuracion.capacidad_simultanea,
+        configuracion.maximo_pendientes,
+        configuracion.duracion_turno_segundos,
+    )
+
+
+@app.post("/eventos/{evento_id}/cola", status_code=201)
+def ingresar_cola_evento(
+    operation_id: str = Query(min_length=1),
+    evento_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("cliente")),
+):
+    try:
+        solicitud = ingresar_a_cola(int(usuario["sub"]), evento_id, operation_id)
+    except ColaSaturadaError as error:
+        raise HTTPException(status_code=429, detail=str(error)) from error
+    except ColaConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    return {"solicitud": solicitud}
+
+
+@app.get("/colas/{solicitud_id}")
+def obtener_estado_cola(
+    solicitud_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("cliente")),
+):
+    try:
+        return {"solicitud": consultar_solicitud(int(usuario["sub"]), solicitud_id)}
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+
+
+@app.delete("/colas/{solicitud_id}")
+def cancelar_cola_evento(
+    solicitud_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("cliente")),
+):
+    try:
+        return {"solicitud": cancelar_solicitud(int(usuario["sub"]), solicitud_id)}
+    except LookupError as error:
+        raise HTTPException(status_code=404, detail=str(error)) from error
+    except ColaConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
 
 
 # Registro de inventario de eventos

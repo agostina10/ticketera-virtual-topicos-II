@@ -275,3 +275,45 @@ class DevolucionCompra(Base):
             sqlite_where=estado.in_(("pendiente", "aprobada")),
         ),
     )
+
+
+class ConfiguracionColaEvento(Base):
+    __tablename__ = "configuraciones_cola_evento"
+
+    evento_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    habilitada: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False, server_default="false")
+    capacidad_simultanea: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    maximo_pendientes: Mapped[int] = mapped_column(Integer, nullable=False, default=100, server_default="100")
+    duracion_turno_segundos: Mapped[int] = mapped_column(Integer, nullable=False, default=600, server_default="600")
+
+    __table_args__ = (
+        CheckConstraint("capacidad_simultanea > 0", name="ck_cola_capacidad_simultanea_positiva"),
+        CheckConstraint("maximo_pendientes > 0", name="ck_cola_maximo_pendientes_positivo"),
+        CheckConstraint("duracion_turno_segundos > 0", name="ck_cola_duracion_turno_positiva"),
+    )
+
+
+class SolicitudColaEvento(Base):
+    __tablename__ = "solicitudes_cola_evento"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    evento_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    cliente_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    operation_id: Mapped[str] = mapped_column(Text, nullable=False)
+    secuencia: Mapped[int] = mapped_column(Integer, nullable=False)
+    estado: Mapped[str] = mapped_column(Text, nullable=False, default="esperando", server_default="esperando")
+    creada_en: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    turno_otorgado_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    vence_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finalizada_en: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        UniqueConstraint("cliente_id", "operation_id", name="uq_solicitudes_cola_cliente_operation"),
+        UniqueConstraint("evento_id", "secuencia", name="uq_solicitudes_cola_evento_secuencia"),
+        CheckConstraint(
+            "estado IN ('esperando', 'habilitado', 'comprando', 'comprado', 'cancelado', 'vencido')",
+            name="ck_solicitudes_cola_estado",
+        ),
+        Index("ix_solicitudes_cola_evento_estado_secuencia", "evento_id", "estado", "secuencia"),
+        Index("ix_solicitudes_cola_cliente_evento", "cliente_id", "evento_id"),
+    )

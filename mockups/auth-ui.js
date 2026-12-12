@@ -71,6 +71,17 @@
   const organizerLink = findLink("organizador.html");
   const administrationLink = findLink("usuarios.html");
   const accountLink = findLink("acceso.html");
+  let queuesLink = findLink("colas-admin.html");
+
+  if (!queuesLink) {
+    queuesLink = document.createElement("a");
+    queuesLink.href = "colas-admin.html";
+    queuesLink.textContent = "Colas";
+    nav.insertBefore(
+      queuesLink,
+      administrationLink ? administrationLink.nextSibling : accountLink
+    );
+  }
 
   purchases.hidden = !customer;
 
@@ -81,6 +92,8 @@
   if (administrationLink) {
     administrationLink.hidden = !administrator;
   }
+
+  queuesLink.hidden = !administrator;
 
   if (accountLink) {
     accountLink.hidden = authenticated;
@@ -146,7 +159,7 @@
     ["organizador.html", "crear-evento.html"]
       .includes(currentPage) && !organizer
   ) || (
-    currentPage === "usuarios.html" && !administrator
+    ["usuarios.html", "colas-admin.html"].includes(currentPage) && !administrator
   ) || (
     currentPage === "mis-compras.html" && !customer
   );

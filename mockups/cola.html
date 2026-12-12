@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cola virtual | Ticketera</title><link rel="stylesheet" href="styles.css"><script src="auth-ui.js" defer></script>
+</head>
+<body>
+  <header class="site-header"><div class="container header-row"><a class="brand" href="index.html"><span class="brand-mark">T</span>ticketera</a><nav class="main-nav"><a href="index.html">Eventos</a><a href="organizador.html">Organizador</a><a href="usuarios.html">Administración</a><a href="acceso.html">Ingresar</a></nav></div></header>
+  <div class="prototype-note">Cola virtual · Tu turno se habilita automáticamente</div>
+  <main class="container" id="cola"><p>Cargando cola...</p></main>
+  <footer class="footer"><div class="container footer-row"><span>Ticketera · cola virtual</span><a href="index.html">Volver a eventos</a></div></footer>
+  <script>
+    const API="http://127.0.0.1:8000", eventoId=Number(new URLSearchParams(location.search).get("id")), contenedor=document.getElementById("cola");
+    let solicitudId=null, ultimoEstado=null, intervalo=null;
+    const token=()=>localStorage.getItem("ticketera_token");
+    const operation=()=>{const key=`ticketera_cola_${eventoId}`; let value=sessionStorage.getItem(key); if(!value){value=crypto.randomUUID();sessionStorage.setItem(key,value);} return value;};
+    async function respuesta(r){const d=await r.json().catch(()=>({}));if(!r.ok)throw Error(typeof d.detail==="string"?d.detail:"No se pudo actualizar la cola.");return d;}
+    function mostrar(s){ultimoEstado=s; const vence=s.vence_en?new Date(s.vence_en).toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):null;
+      const habilitado=s.estado==="habilitado"; const terminal=["comprado","cancelado","vencido"].includes(s.estado);
+      contenedor.innerHTML=`<p><a class="text-link" href="evento.html?id=${eventoId}">← Volver al evento</a></p><section class="card panel" style="max-width:680px;margin:32px auto"><p class="eyebrow">Cola virtual</p><h1>${habilitado?"Tu turno está habilitado":terminal?"Estado de tu solicitud":"Estás en espera"}</h1><p class="lede">${habilitado?`Podés seleccionar y confirmar tus entradas hasta las ${vence}.`:s.estado==="esperando"?`Tu posición actual es ${s.posicion}. Esta pantalla se actualiza automáticamente.`:s.estado==="vencido"?"El plazo de tu turno venció. Podés volver a ingresar a la cola.":s.estado==="comprado"?"La compra liberó tu turno correctamente.":"Cancelaste tu solicitud y liberaste tu lugar."}</p><div class="stat-grid"><article class="card stat-card"><span>Estado</span><strong>${s.estado}</strong></article><article class="card stat-card"><span>Posición</span><strong>${s.posicion??"—"}</strong></article><article class="card stat-card"><span>Vence</span><strong>${vence??"—"}</strong></article></div><div style="display:flex;gap:12px;flex-wrap:wrap;margin-top:22px">${habilitado?`<a class="button" href="entradas.html?id=${eventoId}">Elegir entradas</a>`:""}${!terminal?`<button class="button secondary" id="cancelar">Cancelar espera</button>`:`<button class="button" id="reingresar">Ingresar nuevamente</button>`}</div><p id="mensaje-cola" class="form-note" role="status"></p></section>`;
+      document.getElementById("cancelar")?.addEventListener("click",cancelar);document.getElementById("reingresar")?.addEventListener("click",ingresar);if(terminal){clearInterval(intervalo);intervalo=null;}
+    }
+    async function cancelar(){try{const d=await respuesta(await fetch(`${API}/colas/${solicitudId}`,{method:"DELETE",headers:{Authorization:`Bearer ${token()}`}}));mostrar(d.solicitud);}catch(e){document.getElementById("mensaje-cola").textContent=e.message;}}
+    async function cancelar(){try{const d=await respuesta(await fetch(`${API}/colas/${solicitudId}`,{method:"DELETE",headers:{Authorization:`Bearer ${token()}`}}));mostrar(d.solicitud);}catch(e){document.getElementById("mensaje-cola").textContent=e.message;}}
+    async function ingresar(){if(!eventoId){contenedor.textContent="No se indicó un evento.";return;}if(!token()){location.href="acceso.html";return;}try{const d=await respuesta(await fetch(`${API}/eventos/${eventoId}/cola`,{method:"POST",headers:{"Content-Type":"application/json",Authorization:`Bearer ${token()}`},body:JSON.stringify({operation_id:operation()})}));solicitudId=d.solicitud.id;mostrar(d.solicitud);clearInterval(intervalo);intervalo=setInterval(consultar,3000);}catch(e){contenedor.innerHTML=`<p class="form-note">${e.message}</p>`;}}
+  </script>
+</body></html>
