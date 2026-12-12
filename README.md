@@ -65,7 +65,7 @@ Cada usuario tiene acceso a diferentes funcionalidades según el rol que tenga a
 - Consulta del perfil del usuario.
 - Administración de usuarios.
 
-Para este prototipo se decidió asignar el rol inicial según el dominio del correo electrónico utilizado durante el registro. Esta decisión facilita la demostración de los distintos tipos de usuarios, aunque para un sistema real sería necesario incorporar un mecanismo de autorización adicional para los roles privilegiados.
+El registro público crea únicamente cuentas cliente con correos no institucionales. Los correos `@administrador.tkt.com` y `@organizador.tkt.com` deben solicitar el alta a un administrador autenticado. La administración crea o promueve administradores sólo con `@administrador.tkt.com` y organizadores sólo con `@organizador.tkt.com`; las combinaciones incompatibles se rechazan. Las degradaciones a cliente se permiten sin cambiar el correo y se conservan las protecciones del último administrador. Esta regla opera sobre nuevas altas y cambios futuros, sin modificar usuarios, contraseñas, compras, eventos ni historiales existentes y sin requerir migraciones.
 
 ### Gestión de eventos
 

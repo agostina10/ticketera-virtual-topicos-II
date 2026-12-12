@@ -9,12 +9,46 @@ class RolUsuario(str, Enum):
     CLIENTE = "cliente"
 
 
-def determinar_rol_por_email(email: str) -> RolUsuario:
-    dominio = str(email).strip().lower().rsplit("@", 1)[-1]
-    return {
-        "administrador.tkt.com": RolUsuario.ADMINISTRADOR,
-        "organizador.tkt.com": RolUsuario.EVENT_OWNER,
-    }.get(dominio, RolUsuario.CLIENTE)
+DOMINIOS_INSTITUCIONALES = {
+    "administrador.tkt.com": RolUsuario.ADMINISTRADOR,
+    "organizador.tkt.com": RolUsuario.EVENT_OWNER,
+}
+
+
+def obtener_dominio_email(email: str) -> str:
+    return str(email).strip().lower().rsplit("@", 1)[-1]
+
+
+def es_email_institucional(email: str) -> bool:
+    return obtener_dominio_email(email) in DOMINIOS_INSTITUCIONALES
+
+
+def validar_rol_para_email(
+    email: str,
+    rol: RolUsuario,
+    *,
+    permitir_cliente_institucional: bool = False,
+) -> None:
+    dominio = obtener_dominio_email(email)
+
+    if rol == RolUsuario.ADMINISTRADOR:
+        if dominio != "administrador.tkt.com":
+            raise ValueError(
+                "El rol administrador requiere un correo @administrador.tkt.com"
+            )
+        return
+
+    if rol == RolUsuario.EVENT_OWNER:
+        if dominio != "organizador.tkt.com":
+            raise ValueError(
+                "El rol organizador requiere un correo @organizador.tkt.com"
+            )
+        return
+
+    if not permitir_cliente_institucional and es_email_institucional(email):
+        raise ValueError(
+            "Las cuentas cliente nuevas requieren un correo no institucional"
+        )
 
 
 class Usuario(BaseModel):

@@ -61,6 +61,21 @@ def buscar_usuario_por_email(email):
         return tuple(usuario) if usuario else None
 
 
+def buscar_usuario_por_id(usuario_id):
+    with SessionLocal() as session:
+        usuario = session.execute(
+            select(
+                Usuario.id,
+                Usuario.nombre,
+                Usuario.email,
+                Usuario.rol,
+                Usuario.contrasena_hash,
+            ).where(Usuario.id == usuario_id)
+        ).first()
+
+        return tuple(usuario) if usuario else None
+
+
 def listar_usuarios():
     with SessionLocal() as session:
         usuarios = session.execute(

@@ -21,7 +21,8 @@ from app.usuarios import (
     RolUsuario,
     Usuario,
     UsuarioAdministrado,
-    determinar_rol_por_email,
+    es_email_institucional,
+    validar_rol_para_email,
 )
 from app.seguridad import (
     verificar_contrasena,
@@ -32,6 +33,7 @@ from app.seguridad import (
 from .database import (
     actualizar_rol_usuario,
     buscar_usuario_por_email,
+    buscar_usuario_por_id,
     consumir_token_recuperacion,
     crear_token_recuperacion,
     listar_usuarios,
@@ -200,7 +202,16 @@ def verificar_rol(rol: str):
 @app.post("/usuarios", status_code=201)
 def registrar_usuario(usuario: Usuario):
     usuario.email = usuario.email.strip().lower()
-    rol = determinar_rol_por_email(usuario.email).value
+    if es_email_institucional(usuario.email):
+        raise HTTPException(
+            status_code=403,
+            detail=(
+                "Los correos institucionales deben solicitar el alta a un "
+                "administrador"
+            ),
+        )
+
+    rol = RolUsuario.CLIENTE.value
     _guardar_usuario(
         usuario.nombre,
         usuario.email,
@@ -312,6 +323,11 @@ def crear_usuario_administrado(
     usuario: UsuarioAdministrado,
     administrador=Depends(requerir_roles("administrador")),
 ):
+    try:
+        validar_rol_para_email(usuario.email, usuario.rol)
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
     rol = usuario.rol.value
     _guardar_usuario(
         usuario.nombre,
@@ -347,6 +363,21 @@ def cambiar_rol_usuario_administrado(
     usuario_id: int = Path(gt=0),
     administrador=Depends(requerir_roles("administrador")),
 ):
+    usuario_existente = buscar_usuario_por_id(usuario_id)
+    if usuario_existente is None:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+
+    try:
+        validar_rol_para_email(
+            usuario_existente[2],
+            actualizacion.rol,
+            permitir_cliente_institucional=(
+                actualizacion.rol == RolUsuario.CLIENTE
+            ),
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
     try:
         usuario = actualizar_rol_usuario(
             usuario_id,

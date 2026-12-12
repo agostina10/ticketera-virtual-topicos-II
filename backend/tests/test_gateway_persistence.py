@@ -198,6 +198,35 @@ def test_registro_publico_crea_cliente_con_contrasena_hasheada(gateway_store):
     assert seguridad.verificar_contrasena(contrasena, guardado[4])
 
 
+@pytest.mark.parametrize("email", [
+    "alta@administrador.tkt.com",
+    "alta@organizador.tkt.com",
+])
+def test_registro_publico_rechaza_dominios_institucionales_sin_persistir(
+    gateway_store,
+    email,
+):
+    database, _, _ = gateway_store
+    main = importlib.import_module("gateway.main")
+
+    with TestClient(main.app) as client:
+        respuesta = client.post(
+            "/usuarios",
+            json={
+                "nombre": "Alta institucional",
+                "email": email,
+                "contrasena": "clave-segura-123",
+                "confirmar_contrasena": "clave-segura-123",
+            },
+        )
+
+    assert respuesta.status_code == 403
+    assert respuesta.json()["detail"] == (
+        "Los correos institucionales deben solicitar el alta a un administrador"
+    )
+    assert database.buscar_usuario_por_email(email) is None
+
+
 def test_registro_normaliza_confirmacion_y_rechaza_contrasenas(gateway_store):
     main = importlib.import_module("gateway.main")
 
@@ -336,7 +365,7 @@ def test_registro_rechaza_email_duplicado(gateway_store):
     )
 
 
-def test_administracion_de_usuarios_exige_admin_y_respeta_rol(gateway_store):
+def test_administracion_de_usuarios_exige_admin_y_valida_dominios(gateway_store):
     database, models, session_factory = gateway_store
     main = importlib.import_module("gateway.main")
     seguridad = importlib.import_module("app.seguridad")
@@ -350,11 +379,30 @@ def test_administracion_de_usuarios_exige_admin_y_respeta_rol(gateway_store):
 
     payload = {
         "nombre": "Organizador",
-        "email": "organizador@example.com",
+        "email": "organizador@organizador.tkt.com",
         "contrasena": "clave-segura-123",
         "rol": "event_owner",
     }
+    alta_incompatible = {
+        "nombre": "Organizador inválido",
+        "email": "invalido@example.com",
+        "contrasena": "clave-segura-123",
+        "rol": "event_owner",
+    }
+    cliente_institucional = {
+        "nombre": "Cliente inválido",
+        "email": "cliente@administrador.tkt.com",
+        "contrasena": "clave-segura-123",
+        "rol": "cliente",
+    }
+    administrador_valido = {
+        "nombre": "Administrador válido",
+        "email": "nuevo@administrador.tkt.com",
+        "contrasena": "clave-segura-123",
+        "rol": "administrador",
+    }
     with TestClient(main.app) as client:
+        sin_token = client.post("/administrador/usuarios", json=payload)
         denegada = client.post(
             "/administrador/usuarios",
             headers={
@@ -375,18 +423,57 @@ def test_administracion_de_usuarios_exige_admin_y_respeta_rol(gateway_store):
             },
             json=payload,
         )
+        incompatible = client.post(
+            "/administrador/usuarios",
+            headers={
+                "Authorization": (
+                    "Bearer "
+                    + seguridad.generar_token(2, "administrador")
+                )
+            },
+            json=alta_incompatible,
+        )
+        cliente_rechazado = client.post(
+            "/administrador/usuarios",
+            headers={
+                "Authorization": (
+                    "Bearer "
+                    + seguridad.generar_token(2, "administrador")
+                )
+            },
+            json=cliente_institucional,
+        )
+        administrador_creado = client.post(
+            "/administrador/usuarios",
+            headers={
+                "Authorization": (
+                    "Bearer "
+                    + seguridad.generar_token(2, "administrador")
+                )
+            },
+            json=administrador_valido,
+        )
 
+    assert sin_token.status_code == 401
     assert denegada.status_code == 403
     assert aceptada.status_code == 201
     assert aceptada.json() == {
         "mensaje": "Usuario creado por administrador",
         "nombre": "Organizador",
-        "email": "organizador@example.com",
+        "email": "organizador@organizador.tkt.com",
         "rol": "event_owner",
     }
-    assert database.buscar_usuario_por_email("organizador@example.com")[3] == (
+    assert database.buscar_usuario_por_email("organizador@organizador.tkt.com")[3] == (
         "event_owner"
     )
+    assert administrador_creado.status_code == 201
+    assert database.buscar_usuario_por_email("nuevo@administrador.tkt.com")[3] == (
+        "administrador"
+    )
+    assert incompatible.status_code == 422
+    assert cliente_rechazado.status_code == 422
+    assert database.buscar_usuario_por_email("invalido@example.com") is None
+    assert database.buscar_usuario_por_email("cliente@administrador.tkt.com") is None
 
 
 def test_admin_lista_usuarios_y_cambia_roles_sin_exponer_hashes(gateway_store):
@@ -405,7 +492,7 @@ def test_admin_lista_usuarios_y_cambia_roles_sin_exponer_hashes(gateway_store):
             models.Usuario(
                 id=91,
                 nombre="Cliente",
-                email="cliente@example.com",
+                email="cliente@organizador.tkt.com",
                 rol="cliente",
                 contrasena_hash="hash-cliente",
             ),
@@ -434,6 +521,11 @@ def test_admin_lista_usuarios_y_cambia_roles_sin_exponer_hashes(gateway_store):
             headers=admin_headers,
             json={"rol": "event_owner"},
         )
+        promocion_incompatible = client.patch(
+            "/administrador/usuarios/91/rol",
+            headers=admin_headers,
+            json={"rol": "administrador"},
+        )
         auto_cambio = client.patch(
             "/administrador/usuarios/90/rol",
             headers=admin_headers,
@@ -446,14 +538,53 @@ def test_admin_lista_usuarios_y_cambia_roles_sin_exponer_hashes(gateway_store):
     assert "contrasena_hash" not in str(listado.json())
     assert cambio.status_code == 200
     assert cambio.json()["usuario"]["rol"] == "event_owner"
+    assert promocion_incompatible.status_code == 422
     assert auto_cambio.status_code == 409
-    assert database.buscar_usuario_por_email("cliente@example.com")[3] == (
+    assert database.buscar_usuario_por_email("cliente@organizador.tkt.com")[3] == (
         "event_owner"
     )
     assert all(
         "contrasena_hash" not in usuario
         for usuario in database.listar_usuarios()
     )
+
+
+def test_admin_puede_degradar_cuenta_institucional_a_cliente(gateway_store):
+    database, models, session_factory = gateway_store
+    main = importlib.import_module("gateway.main")
+    seguridad = importlib.import_module("app.seguridad")
+
+    with session_factory.begin() as session:
+        session.add_all([
+            models.Usuario(
+                id=100,
+                nombre="Admin",
+                email="admin@administrador.tkt.com",
+                rol="administrador",
+                contrasena_hash="hash-admin",
+            ),
+            models.Usuario(
+                id=101,
+                nombre="Organizador",
+                email="owner@organizador.tkt.com",
+                rol="event_owner",
+                contrasena_hash="hash-owner",
+            ),
+        ])
+
+    headers = {
+        "Authorization": "Bearer " + seguridad.generar_token(100, "administrador")
+    }
+    with TestClient(main.app) as client:
+        respuesta = client.patch(
+            "/administrador/usuarios/101/rol",
+            headers=headers,
+            json={"rol": "cliente"},
+        )
+
+    assert respuesta.status_code == 200
+    assert respuesta.json()["usuario"]["rol"] == "cliente"
+    assert database.buscar_usuario_por_email("owner@organizador.tkt.com")[3] == "cliente"
 
 
 def test_persistencia_gateway_no_usa_database_url_como_fallback(monkeypatch):

@@ -36,6 +36,21 @@
       <article class="card stat-card"><span>Administradores</span><strong id="administradores">—</strong></article>
     </div>
 
+    <section class="card panel" style="margin-top: 28px" aria-labelledby="alta-usuario">
+      <p class="eyebrow">Alta administrativa</p>
+      <h2 id="alta-usuario">Crear usuario</h2>
+      <p class="lede">Los roles privilegiados requieren el dominio institucional indicado.</p>
+      <form id="form-alta-usuario" class="form-stack">
+        <div class="field"><label for="alta-nombre">Nombre y apellido</label><input id="alta-nombre" required minlength="2" placeholder="Ej. Alex Rivera"></div>
+        <div class="field"><label for="alta-email">Correo electrónico</label><input id="alta-email" type="email" required placeholder="nombre@correo.com"></div>
+        <div class="field"><label for="alta-contrasena">Contraseña</label><input id="alta-contrasena" type="password" required minlength="8" placeholder="Al menos 8 caracteres"></div>
+        <div class="field"><label for="alta-rol">Rol</label><select id="alta-rol"><option value="cliente">Cliente</option><option value="event_owner">Organizador</option><option value="administrador">Administrador</option></select></div>
+        <p id="alta-ayuda" class="form-note" role="status"></p>
+        <button class="button" type="submit">Crear usuario</button>
+        <p id="alta-mensaje" class="form-note" role="status"></p>
+      </form>
+    </section>
+
     <section aria-labelledby="listado-usuarios">
       <div class="toolbar">
         <div>
@@ -69,6 +84,18 @@ const etiquetas = {cliente:"Cliente",event_owner:"Organizador",administrador:"Ad
 let cuentas = [];
 const estado = document.getElementById("estado");
 const headers = {Authorization:`Bearer ${localStorage.getItem("ticketera_token")}`,"Content-Type":"application/json"};
+function ayudaAlta() {
+  const email=document.getElementById("alta-email").value.trim().toLowerCase();
+  const dominio=email.includes("@") ? email.split("@").pop() : "";
+  const rol=document.getElementById("alta-rol").value;
+  const esperado={administrador:"administrador.tkt.com",event_owner:"organizador.tkt.com"}[rol];
+  document.getElementById("alta-ayuda").textContent=esperado
+    ? `Para ${etiquetas[rol].toLowerCase()}, usá un correo @${esperado}.`
+    : "Para nuevas cuentas cliente, usá un correo no institucional.";
+  if (email && ((rol === "cliente" && ["administrador.tkt.com","organizador.tkt.com"].includes(dominio)) || (esperado && dominio !== esperado))) {
+    document.getElementById("alta-ayuda").textContent += " El backend rechazará esta combinación.";
+  }
+}
 function mostrar() {
   const texto = document.getElementById("filtro").value.toLowerCase();
   const filtro = document.getElementById("rol").value;
@@ -105,6 +132,27 @@ async function cargar() {
 }
 document.getElementById("filtro").addEventListener("input",mostrar);
 document.getElementById("rol").addEventListener("change",mostrar);
+document.getElementById("alta-email").addEventListener("input",ayudaAlta);
+document.getElementById("alta-rol").addEventListener("change",ayudaAlta);
+document.getElementById("form-alta-usuario").addEventListener("submit",async evento=>{
+  evento.preventDefault();
+  const mensaje=document.getElementById("alta-mensaje");
+  const boton=evento.currentTarget.querySelector("button[type=submit]");
+  boton.disabled=true; mensaje.textContent="Creando usuario...";
+  try {
+    const r=await fetch("http://127.0.0.1:8000/administrador/usuarios",{method:"POST",headers,body:JSON.stringify({
+      nombre:document.getElementById("alta-nombre").value,
+      email:document.getElementById("alta-email").value.trim().toLowerCase(),
+      contrasena:document.getElementById("alta-contrasena").value,
+      rol:document.getElementById("alta-rol").value
+    })});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok) throw Error(typeof d.detail === "string" ? d.detail : "No se pudo crear el usuario.");
+    mensaje.textContent=d.mensaje || "Usuario creado por administrador.";
+    evento.currentTarget.reset(); ayudaAlta(); await cargar();
+  } catch(error) {mensaje.textContent=error.message;} finally {boton.disabled=false;}
+});
+ayudaAlta();
 cargar().catch(e=>estado.textContent=e.message);
 </script><dialog id="editor-evento" class="card" style="width:min(560px,92vw);max-height:90vh;overflow:auto;margin:auto"><h2>Editar evento</h2><form id="form-editor"><div class="field"><label>Nombre<input name="nombre" type="text" required></label></div><div class="field"><label>Lugar<input name="lugar" type="text" required></label></div><div class="field"><label>Ciudad<input name="ciudad" type="text" required></label></div><div class="field"><label>Categoría<input name="categoria" type="text" required></label></div><div class="field"><label>Fecha y hora<input name="fecha" type="datetime-local" required></label></div><div class="field"><label>Descripción<textarea name="descripcion"></textarea></label></div><div class="field"><label>Cambiar imagen (opcional)<input type="file" name="imagen" accept="image/jpeg,image/png,image/webp"></label></div><p id="editor-mensaje" role="status"></p><button class="button" type="submit">Guardar cambios</button> <button class="button secondary" type="button" onclick="document.getElementById('editor-evento').close()">Cancelar</button></form></dialog><script>
 (() => {

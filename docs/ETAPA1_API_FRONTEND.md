@@ -428,11 +428,13 @@ histórico no tiene fila y posición verificables, la etiqueta será `null` y el
 frontend conservará el fallback al identificador del asiento.
 
 ## Autenticación y matriz de permisos
-
-El registro `POST /usuarios` siempre asigna el rol `cliente`, aunque el cuerpo
-incluya un campo `rol`. Requiere `nombre`, `email`, `contrasena` y
-`confirmar_contrasena`; las contraseñas deben coincidir, tener al menos ocho
-caracteres e incluir letras y números. Una cuenta nueva devuelve:
+El registro `POST /usuarios` sólo crea cuentas `cliente` con correos de dominio
+no institucional, aunque el cuerpo incluya un campo `rol`. Requiere `nombre`,
+`email`, `contrasena` y `confirmar_contrasena`; las contraseñas deben coincidir,
+tener al menos ocho caracteres e incluir letras y números. Los correos
+`@administrador.tkt.com` y `@organizador.tkt.com` reciben `403` con la
+indicación de solicitar el alta a un administrador y no crean una cuenta.
+Una cuenta pública nueva devuelve:
 
 ```json
 {
@@ -452,12 +454,25 @@ caracteres e incluir letras y números. Una cuenta nueva devuelve:
 | Consultar o cambiar roles de usuarios | No | No | No | Sí |
 | Consultar o actualizar eventos administrativamente | No | No | No | Sí |
 
+`POST /administrador/usuarios` y `PATCH /administrador/usuarios/{id}/rol` sólo
+aceptan JWT de administrador. Para asignar `administrador`, el correo debe ser
+exactamente `@administrador.tkt.com`; para asignar `event_owner`, debe ser
+exactamente `@organizador.tkt.com`. Las altas nuevas de `cliente` requieren un
+dominio no institucional. Una combinación incompatible devuelve `422` y no
+persiste el alta ni el cambio. Una degradación administrativa a `cliente` se
+permite incluso si el correo existente es institucional, sin modificar ese
+correo, siempre que no active otra protección vigente.
+
 El Gateway devuelve `401` si falta o no es válido el JWT y `403` si el rol no
 está autorizado. Catálogo comprueba la propiedad antes de permitir que un
 organizador publique un borrador; Ventas vuelve a verificar esa autorización
 antes de registrar inventario. Los cambios de rol no permiten que un
 administrador se quite a sí mismo el rol ni que se quite el rol de administrador
 a la última cuenta administradora.
+
+Esta política se aplica únicamente a nuevas altas y cambios futuros de rol. No
+modifica usuarios, roles, hashes de contraseña, compras, eventos, historiales ni
+JWT existentes, y no requiere migraciones ni dependencias nuevas.
 
 El frontend guarda la identidad devuelta por `POST /login` en el almacenamiento
 local para mostrar el nombre y la navegación correspondiente. `mockups/auth-ui.js`

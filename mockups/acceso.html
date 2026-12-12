@@ -62,10 +62,7 @@
             <label for="password-confirmar">Confirmar contraseña</label>
             <input id="password-confirmar" type="password" placeholder="Repetí tu contraseña">
           </div>
-          <div class="field">
-            <label for="rol-registro">Tipo de usuario</label>
-            <input id="rol-registro" readonly value="Cliente">
-          </div>
+          <p class="form-note" id="registro-ayuda">Las cuentas creadas aquí son de tipo cliente.</p>
           <button class="button secondary" type="button" id="register-button">Crear cuenta</button>
           <p class="form-note" id="register-message" role="status"></p>
         </div>
@@ -181,7 +178,7 @@
       window.location.href = "index.html";
     });
 
-    function actualizarRol() {
+    function actualizarAyudaRegistro() {
       const email = document
         .getElementById("email-registro")
         .value.trim().toLowerCase();
@@ -190,20 +187,16 @@
         ? email.split("@").pop()
         : "";
 
-      const rol =
-        dominio === "administrador.tkt.com"
-          ? "Administrador"
-          : dominio === "organizador.tkt.com"
-            ? "Organizador"
-            : "Cliente";
-
-      document.getElementById("rol-registro").value = rol;
+      document.getElementById("registro-ayuda").textContent =
+        ["administrador.tkt.com", "organizador.tkt.com"].includes(dominio)
+          ? "Los correos institucionales deben solicitar el alta a un administrador."
+          : "Las cuentas creadas aquí son de tipo cliente.";
     }
 
     document.getElementById("email-registro")
-      .addEventListener("input", actualizarRol);
+      .addEventListener("input", actualizarAyudaRegistro);
 
-    actualizarRol();
+    actualizarAyudaRegistro();
 
     document.getElementById("register-button").addEventListener("click", async () => {
       const mensaje = document.getElementById("register-message");
@@ -248,7 +241,7 @@
         document.getElementById(id).value = "";
       });
 
-      actualizarRol();
+       actualizarAyudaRegistro();
     });
 
     document.getElementById("olvide-password").addEventListener("click", async (evento) => {
