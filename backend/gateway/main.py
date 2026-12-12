@@ -32,11 +32,13 @@ from app.seguridad import (
 )
 from .database import (
     actualizar_rol_usuario,
+    actualizar_estado_usuario,
     buscar_usuario_por_email,
     buscar_usuario_por_id,
     consumir_token_recuperacion,
     crear_token_recuperacion,
     listar_usuarios,
+    eliminar_usuario_sin_referencias,
     guardar_usuario,
 )
 from .recommendations import (
@@ -245,7 +247,7 @@ def iniciar_sesion(datos: InicioSesion):
             detail="Credenciales incorrectas"
         )
 
-    id_usuario, nombre, email, rol, contrasena_hash = usuario
+    id_usuario, nombre, email, rol, contrasena_hash, activo = usuario
 
     if not contrasena_hash or not verificar_contrasena(
         datos.contrasena,
@@ -255,6 +257,9 @@ def iniciar_sesion(datos: InicioSesion):
             status_code=401,
             detail="Credenciales incorrectas"
         )
+
+    if not activo:
+        raise HTTPException(status_code=403, detail="La cuenta está desactivada")
 
     token = generar_token(id_usuario, rol)
 
@@ -348,6 +353,10 @@ class ActualizacionRolUsuario(BaseModel):
     rol: RolUsuario
 
 
+class ActualizacionEstadoUsuario(BaseModel):
+    activo: bool
+
+
 @app.get(
     "/administrador/usuarios",
     dependencies=[Depends(requerir_roles("administrador"))],
@@ -390,6 +399,107 @@ def cambiar_rol_usuario_administrado(
     if usuario is None:
         raise HTTPException(status_code=404, detail="Usuario no encontrado")
     return {"usuario": usuario}
+
+
+@app.patch("/administrador/usuarios/{usuario_id}/estado")
+def cambiar_estado_usuario_administrado(
+    actualizacion: ActualizacionEstadoUsuario,
+    usuario_id: int = Path(gt=0),
+    administrador=Depends(requerir_roles("administrador")),
+):
+    try:
+        usuario = actualizar_estado_usuario(
+            usuario_id,
+            actualizacion.activo,
+            int(administrador["sub"]),
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    if usuario is None:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    return {
+        "mensaje": (
+            "Usuario activado correctamente"
+            if usuario["activo"] else "Usuario desactivado correctamente"
+        ),
+        "usuario": usuario,
+    }
+
+
+def _consultar_referencias_usuario(usuario_id, token):
+    servicios = (
+        ("Catálogo", f"{CATALOGO_URL}/interno/usuarios/{usuario_id}/referencias"),
+        ("Ventas", f"{VENTAS_URL}/interno/usuarios/{usuario_id}/referencias"),
+    )
+    referencias = {}
+    for nombre, url in servicios:
+        respuesta = _solicitar_servicio("GET", url, token)
+        _validar_respuesta_servicio(respuesta, nombre, (200,))
+        contenido = _leer_respuesta_json(respuesta, nombre)
+        cantidad = contenido.get("referencias")
+        if not isinstance(cantidad, int) or isinstance(cantidad, bool) or cantidad < 0:
+            raise HTTPException(
+                status_code=502,
+                detail=f"El servicio de {nombre} no confirmó referencias válidas",
+            )
+        referencias[nombre.lower()] = cantidad
+    return referencias
+
+
+@app.get("/administrador/usuarios/{usuario_id}/compras")
+def obtener_compras_usuario_administrado(
+    usuario_id: int = Path(gt=0),
+    administrador=Depends(requerir_roles("administrador")),
+    credenciales: HTTPAuthorizationCredentials = Depends(autenticacion_bearer),
+):
+    if buscar_usuario_por_id(usuario_id) is None:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    respuesta = _solicitar_servicio(
+        "GET",
+        f"{VENTAS_URL}/interno/usuarios/{usuario_id}/compras",
+        credenciales.credentials,
+    )
+    _validar_respuesta_servicio(respuesta, "Ventas", (200,))
+    contenido = _leer_respuesta_json(respuesta, "Ventas")
+    compras = contenido.get("compras")
+    if not isinstance(compras, list):
+        raise HTTPException(
+            status_code=502,
+            detail="El servicio de Ventas devolvió un historial inválido",
+        )
+    return {"usuario_id": usuario_id, "compras": compras}
+
+
+@app.delete("/administrador/usuarios/{usuario_id}", status_code=204)
+def eliminar_usuario_administrado(
+    usuario_id: int = Path(gt=0),
+    administrador=Depends(requerir_roles("administrador")),
+    credenciales: HTTPAuthorizationCredentials = Depends(autenticacion_bearer),
+):
+    if buscar_usuario_por_id(usuario_id) is None:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    referencias = _consultar_referencias_usuario(
+        usuario_id,
+        credenciales.credentials,
+    )
+    if any(referencias.values()):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "El usuario tiene compras o eventos asociados y solo puede "
+                "desactivarse"
+            ),
+        )
+    try:
+        eliminado = eliminar_usuario_sin_referencias(
+            usuario_id,
+            int(administrador["sub"]),
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    if eliminado is None:
+        raise HTTPException(status_code=404, detail="Usuario no encontrado")
+    return Response(status_code=204)
 
 
 @app.get(

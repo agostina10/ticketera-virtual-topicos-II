@@ -24,7 +24,7 @@
       <div>
         <p class="eyebrow">Administración</p>
         <h1>Usuarios</h1>
-        <p class="lede">Consultá las cuentas y sus roles en la plataforma.</p>
+        <p class="lede">Consultá las cuentas, sus roles, estado e historial de compras en la plataforma.</p>
       </div>
       <span class="pill">Acceso administrador</span>
     </div>
@@ -69,7 +69,7 @@
 
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Usuario</th><th>Rol</th><th>Acciones</th></tr></thead>
+          <thead><tr><th>Usuario</th><th>Rol</th><th>Estado</th><th>Acciones</th></tr></thead>
           <tbody id="lista-usuarios"></tbody>
         </table>
       </div>
@@ -78,6 +78,11 @@
    <section style="margin-top:34px"><h2>Gestión de eventos</h2><div class="table-wrap"><table><thead><tr><th>Evento</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="lista-eventos-admin"></tbody></table></div><p id="eventos-admin-mensaje" role="status"></p></section>
    <section style="margin-top:34px" aria-labelledby="devoluciones-title"><p class="eyebrow">Reintegros simulados</p><h2 id="devoluciones-title">Devoluciones pendientes</h2><div class="table-wrap"><table><thead><tr><th>Solicitud</th><th>Cliente</th><th>Evento</th><th>Fecha</th><th>Entradas y motivo</th><th>Reintegro</th><th>Estado</th><th>Acciones</th></tr></thead><tbody id="lista-devoluciones"></tbody></table></div><p id="devoluciones-mensaje" role="status" class="form-note"></p></section></main>
 
+<dialog id="historial-compras" class="card" style="width:min(560px,92vw);max-height:80vh;overflow:auto;margin:auto">
+  <h2 id="historial-compras-titulo">Historial de compras</h2>
+  <div id="historial-compras-contenido" class="form-note"></div>
+  <form method="dialog" style="margin-top:18px"><button class="button secondary" type="submit">Cerrar</button></form>
+</dialog>
   <footer class="footer"><div class="container footer-row"><span>Ticketera · administración de usuarios</span><a href="index.html">Volver al sitio</a></div></footer>
 <script>
 const etiquetas = {cliente:"Cliente",event_owner:"Organizador",administrador:"Administrador"};
@@ -96,30 +101,92 @@ function ayudaAlta() {
     document.getElementById("alta-ayuda").textContent += " El backend rechazará esta combinación.";
   }
 }
+function crearBoton(texto, clase="button secondary") {
+  const boton=document.createElement("button");
+  boton.type="button"; boton.className=clase; boton.textContent=texto;
+  return boton;
+}
+function mostrarCompras(usuario) {
+  const dialog=document.getElementById("historial-compras");
+  const titulo=document.getElementById("historial-compras-titulo");
+  const contenido=document.getElementById("historial-compras-contenido");
+  titulo.textContent=`Compras de ${usuario.nombre}`;
+  contenido.textContent="Consultando historial...";
+  dialog.showModal();
+  fetch(`http://127.0.0.1:8000/administrador/usuarios/${usuario.id}/compras`,{headers})
+    .then(async respuesta=>{
+      const datos=await respuesta.json().catch(()=>({}));
+      if(!respuesta.ok) throw Error(typeof datos.detail==="string" ? datos.detail : "No se pudo consultar el historial.");
+      const compras=Array.isArray(datos.compras) ? datos.compras : [];
+      contenido.replaceChildren();
+      if(!compras.length) { contenido.textContent="Esta cuenta no registra compras."; return; }
+      const lista=document.createElement("ul");
+      for(const compra of compras) {
+        const item=document.createElement("li");
+        const evento=compra.evento_nombre || compra.evento_id || "Evento sin detalle";
+        const fecha=compra.creada_en ? ` · ${new Date(compra.creada_en).toLocaleString("es-AR")}` : "";
+        item.textContent=`Compra #${compra.id ?? "—"} · ${evento}${fecha}`;
+        lista.append(item);
+      }
+      contenido.append(lista);
+    })
+    .catch(error=>{contenido.textContent=error.message;});
+}
+async function cambiarEstado(usuario, activo, boton) {
+  const accion=activo ? "reactivar" : "desactivar";
+  const advertencia=activo
+    ? `¿Reactivar la cuenta de ${usuario.nombre}? Recuperará el acceso con sus datos e historial existentes.`
+    : `¿Desactivar la cuenta de ${usuario.nombre}? No podrá iniciar sesión ni usar tokens emitidos anteriormente.`;
+  if(!confirm(advertencia)) return;
+  boton.disabled=true;
+  try {
+    const respuesta=await fetch(`http://127.0.0.1:8000/administrador/usuarios/${usuario.id}/estado`,{method:"PATCH",headers,body:JSON.stringify({activo})});
+    const datos=await respuesta.json().catch(()=>({}));
+    if(!respuesta.ok) throw Error(typeof datos.detail==="string" ? datos.detail : `No se pudo ${accion} la cuenta.`);
+    estado.textContent=datos.mensaje || `Cuenta ${activo ? "reactivada" : "desactivada"}.`;
+    await cargar();
+  } catch(error) { estado.textContent=error.message; } finally { boton.disabled=false; }
+}
+async function eliminarUsuario(usuario, boton) {
+  if(!confirm(`¿Eliminar definitivamente la cuenta de ${usuario.nombre}? Solo es posible si no tiene compras ni eventos asociados. Esta acción no se puede deshacer.`)) return;
+  boton.disabled=true;
+  try {
+    const respuesta=await fetch(`http://127.0.0.1:8000/administrador/usuarios/${usuario.id}`,{method:"DELETE",headers});
+    if(!respuesta.ok) {const datos=await respuesta.json().catch(()=>({})); throw Error(typeof datos.detail==="string" ? datos.detail : "No se pudo eliminar la cuenta.");}
+    estado.textContent="Cuenta eliminada correctamente.";
+    await cargar();
+  } catch(error) { estado.textContent=error.message; } finally { boton.disabled=false; }
+}
 function mostrar() {
-  const texto = document.getElementById("filtro").value.toLowerCase();
-  const filtro = document.getElementById("rol").value;
-  const lista = document.getElementById("lista-usuarios"); lista.replaceChildren();
-  for (const u of cuentas) {
-    if (!(u.nombre+" "+u.email).toLowerCase().includes(texto) || (filtro !== "Todos los roles" && etiquetas[u.rol] !== filtro)) continue;
-    const tr = lista.insertRow(); const datos = tr.insertCell();
-    const nombre = document.createElement("strong"); nombre.textContent = u.nombre;
-    const correo = document.createElement("small"); correo.textContent = u.email;
-    datos.append(nombre, document.createElement("br"), correo);
-    tr.insertCell().textContent = etiquetas[u.rol] || u.rol;
-    const accion = tr.insertCell(); const select = document.createElement("select");
-    for (const [valor,label] of Object.entries(etiquetas)) select.add(new Option(label,valor));
-    select.value = u.rol; accion.append(select);
-    const boton = document.createElement("button"); boton.className = "button secondary"; boton.textContent = "Guardar rol"; accion.append(boton);
-    boton.onclick = async () => {
-      if (!confirm("¿Confirmar cambio de rol?")) return;
-      boton.disabled = true;
+  const texto=document.getElementById("filtro").value.toLowerCase();
+  const filtro=document.getElementById("rol").value;
+  const lista=document.getElementById("lista-usuarios"); lista.replaceChildren();
+  for(const u of cuentas) {
+    if(!(u.nombre+" "+u.email).toLowerCase().includes(texto) || (filtro!=="Todos los roles" && etiquetas[u.rol]!==filtro)) continue;
+    const tr=lista.insertRow(); const datos=tr.insertCell();
+    const nombre=document.createElement("strong"); nombre.textContent=u.nombre;
+    const correo=document.createElement("small"); correo.textContent=u.email;
+    datos.append(nombre,document.createElement("br"),correo);
+    tr.insertCell().textContent=etiquetas[u.rol] || u.rol;
+    tr.insertCell().textContent=u.activo ? "Activa" : "Desactivada";
+    const accion=tr.insertCell(); const select=document.createElement("select");
+    for(const [valor,label] of Object.entries(etiquetas)) select.add(new Option(label,valor));
+    select.value=u.rol; accion.append(select);
+    const guardarRol=crearBoton("Guardar rol"); accion.append(guardarRol);
+    guardarRol.onclick=async()=>{
+      if(!confirm("¿Confirmar cambio de rol? El sistema conservará al menos un administrador activo.")) return;
+      guardarRol.disabled=true;
       try {
-        const r = await fetch(`http://127.0.0.1:8000/administrador/usuarios/${u.id}/rol`,{method:"PATCH",headers,body:JSON.stringify({rol:select.value})});
-        if (!r.ok) {const d=await r.json(); throw Error(typeof d.detail === "string" ? d.detail : "No se pudo cambiar el rol");}
-        await cargar(); estado.textContent = "Rol actualizado.";
-      } catch(e) {estado.textContent=e.message;} finally {boton.disabled=false;}
+        const respuesta=await fetch(`http://127.0.0.1:8000/administrador/usuarios/${u.id}/rol`,{method:"PATCH",headers,body:JSON.stringify({rol:select.value})});
+        const datos=await respuesta.json().catch(()=>({}));
+        if(!respuesta.ok) throw Error(typeof datos.detail==="string" ? datos.detail : "No se pudo cambiar el rol.");
+        estado.textContent="Rol actualizado."; await cargar();
+      } catch(error) { estado.textContent=error.message; } finally { guardarRol.disabled=false; }
     };
+    const estadoBoton=crearBoton(u.activo ? "Desactivar" : "Reactivar");
+    estadoBoton.onclick=()=>cambiarEstado(u,!u.activo,estadoBoton); accion.append(estadoBoton);
+    const historial=crearBoton("Ver compras"); historial.onclick=()=>mostrarCompras(u); accion.append(historial);
+    const eliminar=crearBoton("Eliminar"); eliminar.onclick=()=>eliminarUsuario(u,eliminar); accion.append(eliminar);
   }
 }
 async function cargar() {

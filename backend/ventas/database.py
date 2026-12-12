@@ -98,6 +98,19 @@ def consultar_evento_de_compras_cliente(cliente_id, compra_ids):
     return eventos[0]
 
 
+def consultar_compras_administrativas(cliente_id):
+    return consultar_compras_cliente(cliente_id)
+
+
+def contar_compras_cliente(cliente_id):
+    with SessionLocal() as session:
+        return session.scalar(
+            select(func.count()).select_from(Compra).where(
+                Compra.cliente_id == cliente_id
+            )
+        )
+
+
 def solicitar_devolucion(
     cliente_id,
     operation_id,

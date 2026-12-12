@@ -63,6 +63,7 @@ def test_buscar_usuario_por_email_devuelve_campos_y_hash_sin_cambios(
         "cliente@example.com",
         "cliente",
         hash_guardado,
+        True,
     )
     assert database.buscar_usuario_por_email("ausente@example.com") is None
 
@@ -137,8 +138,18 @@ def test_login_usa_persistencia_gateway_y_conserva_respuesta(
 def test_gateway_conserva_ruta_inicio_y_respuesta_de_administrador(
     gateway_store,
 ):
+    _, models, session_factory = gateway_store
     main = importlib.import_module("gateway.main")
     seguridad = importlib.import_module("app.seguridad")
+
+    with session_factory.begin() as session:
+        session.add(models.Usuario(
+            id=73,
+            nombre="Administrador",
+            email="admin@administrador.tkt.com",
+            rol="administrador",
+            contrasena_hash="hash",
+        ))
 
     with TestClient(main.app) as client:
         inicio = client.get("/")
@@ -370,12 +381,22 @@ def test_administracion_de_usuarios_exige_admin_y_valida_dominios(gateway_store)
     main = importlib.import_module("gateway.main")
     seguridad = importlib.import_module("app.seguridad")
     with session_factory.begin() as session:
-        session.add(models.Usuario(
-            nombre="Cliente",
-            email="cliente@example.com",
-            rol="cliente",
-            contrasena_hash="hash",
-        ))
+        session.add_all([
+            models.Usuario(
+                id=1,
+                nombre="Cliente",
+                email="cliente@example.com",
+                rol="cliente",
+                contrasena_hash="hash",
+            ),
+            models.Usuario(
+                id=2,
+                nombre="Administrador",
+                email="admin@administrador.tkt.com",
+                rol="administrador",
+                contrasena_hash="hash",
+            ),
+        ])
 
     payload = {
         "nombre": "Organizador",
@@ -585,6 +606,153 @@ def test_admin_puede_degradar_cuenta_institucional_a_cliente(gateway_store):
     assert respuesta.status_code == 200
     assert respuesta.json()["usuario"]["rol"] == "cliente"
     assert database.buscar_usuario_por_email("owner@organizador.tkt.com")[3] == "cliente"
+
+
+def test_no_se_puede_degradar_al_ultimo_administrador_activo(gateway_store):
+    database, models, session_factory = gateway_store
+    with session_factory.begin() as session:
+        session.add_all([
+            models.Usuario(id=110, nombre="Admin activo", email="activo@administrador.tkt.com", rol="administrador", contrasena_hash="hash", activo=True),
+            models.Usuario(id=111, nombre="Admin inactivo", email="inactivo@administrador.tkt.com", rol="administrador", contrasena_hash="hash", activo=False),
+        ])
+
+    with pytest.raises(ValueError, match="administrador activo"):
+        database.actualizar_rol_usuario(110, "cliente", administrador_id=999)
+
+
+def _headers(seguridad, usuario_id, rol):
+    return {"Authorization": f"Bearer {seguridad.generar_token(usuario_id, rol)}"}
+
+
+def test_administrador_cambia_estado_rechaza_autogestion_y_preserva_ultimo_activo(
+    gateway_store,
+):
+    database, models, session_factory = gateway_store
+    main = importlib.import_module("gateway.main")
+    seguridad = importlib.import_module("app.seguridad")
+    with session_factory.begin() as session:
+        session.add_all([
+            models.Usuario(id=201, nombre="Admin uno", email="uno@administrador.tkt.com", rol="administrador", contrasena_hash="hash"),
+            models.Usuario(id=202, nombre="Admin dos", email="dos@administrador.tkt.com", rol="administrador", contrasena_hash="hash"),
+            models.Usuario(id=203, nombre="Cliente", email="cliente@example.com", rol="cliente", contrasena_hash="hash"),
+        ])
+
+    with TestClient(main.app) as client:
+        propio = client.patch("/administrador/usuarios/201/estado", headers=_headers(seguridad, 201, "administrador"), json={"activo": False})
+        desactivar = client.patch("/administrador/usuarios/203/estado", headers=_headers(seguridad, 201, "administrador"), json={"activo": False})
+        reactivar = client.patch("/administrador/usuarios/203/estado", headers=_headers(seguridad, 201, "administrador"), json={"activo": True})
+        permitido = client.patch("/administrador/usuarios/201/estado", headers=_headers(seguridad, 202, "administrador"), json={"activo": False})
+        bloqueado = client.patch("/administrador/usuarios/202/estado", headers=_headers(seguridad, 202, "administrador"), json={"activo": False})
+
+    assert propio.status_code == 409
+    assert desactivar.status_code == 200
+    assert desactivar.json()["usuario"]["activo"] is False
+    assert reactivar.status_code == 200
+    assert reactivar.json()["usuario"]["activo"] is True
+    assert permitido.status_code == 200
+    assert bloqueado.status_code == 409
+    assert database.buscar_usuario_por_id(202)[5] is True
+
+
+def test_cuenta_desactivada_no_inicia_sesion_ni_usa_jwt_previo(gateway_store):
+    _, models, session_factory = gateway_store
+    main = importlib.import_module("gateway.main")
+    seguridad = importlib.import_module("app.seguridad")
+    contrasena = "clave-segura-123"
+    with session_factory.begin() as session:
+        session.add_all([
+            models.Usuario(id=211, nombre="Admin", email="admin@administrador.tkt.com", rol="administrador", contrasena_hash="hash"),
+            models.Usuario(id=212, nombre="Cliente", email="cliente@example.com", rol="cliente", contrasena_hash=seguridad.generar_hash(contrasena)),
+        ])
+
+    token_previo = seguridad.generar_token(212, "cliente")
+    with TestClient(main.app) as client:
+        desactivar = client.patch("/administrador/usuarios/212/estado", headers=_headers(seguridad, 211, "administrador"), json={"activo": False})
+        login = client.post("/login", json={"email": "cliente@example.com", "contrasena": contrasena})
+        perfil = client.get("/perfil", headers={"Authorization": f"Bearer {token_previo}"})
+
+    assert desactivar.status_code == 200
+    assert login.status_code == 403
+    assert login.json()["detail"] == "La cuenta está desactivada"
+    assert perfil.status_code == 403
+    assert perfil.json()["detail"] == "La cuenta está desactivada"
+
+
+def test_administrador_consulta_compras_y_elimina_solo_sin_referencias(
+    gateway_store,
+    monkeypatch,
+):
+    database, models, session_factory = gateway_store
+    main = importlib.import_module("gateway.main")
+    seguridad = importlib.import_module("app.seguridad")
+    with session_factory.begin() as session:
+        session.add_all([
+            models.Usuario(id=221, nombre="Admin", email="admin@administrador.tkt.com", rol="administrador", contrasena_hash="hash"),
+            models.Usuario(id=222, nombre="Sin referencias", email="sin@example.com", rol="cliente", contrasena_hash="hash"),
+            models.Usuario(id=223, nombre="Con referencias", email="con@example.com", rol="cliente", contrasena_hash="hash"),
+        ])
+
+    class Respuesta:
+        def __init__(self, contenido):
+            self.status_code = 200
+            self.contenido = contenido
+
+        def json(self):
+            return self.contenido
+
+    def servicio(_metodo, url, _token, json_body=None):
+        _ = json_body
+        if url.endswith("/222/compras"):
+            return Respuesta({"compras": [{"id": 11}]})
+        if url.endswith("/222/referencias"):
+            return Respuesta({"referencias": 0})
+        if url.endswith("/223/referencias"):
+            return Respuesta({"referencias": 1})
+        return Respuesta({"referencias": 0})
+
+    monkeypatch.setattr(main, "_solicitar_servicio", servicio)
+    headers = _headers(seguridad, 221, "administrador")
+    with TestClient(main.app) as client:
+        historial = client.get("/administrador/usuarios/222/compras", headers=headers)
+        eliminar = client.delete("/administrador/usuarios/222", headers=headers)
+        rechazado = client.delete("/administrador/usuarios/223", headers=headers)
+
+    assert historial.status_code == 200
+    assert historial.json() == {"usuario_id": 222, "compras": [{"id": 11}]}
+    assert eliminar.status_code == 204
+    assert database.buscar_usuario_por_id(222) is None
+    assert rechazado.status_code == 409
+    assert database.buscar_usuario_por_id(223) is not None
+
+
+def test_eliminacion_conservadora_no_borra_si_catalogo_o_ventas_falla(
+    gateway_store,
+    monkeypatch,
+):
+    database, models, session_factory = gateway_store
+    main = importlib.import_module("gateway.main")
+    seguridad = importlib.import_module("app.seguridad")
+    with session_factory.begin() as session:
+        session.add_all([
+            models.Usuario(id=231, nombre="Admin", email="admin@administrador.tkt.com", rol="administrador", contrasena_hash="hash"),
+            models.Usuario(id=232, nombre="Protegido", email="protegido@example.com", rol="cliente", contrasena_hash="hash"),
+        ])
+
+    monkeypatch.setattr(
+        main,
+        "_solicitar_servicio",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            __import__("fastapi").HTTPException(503, "Catálogo no disponible")
+        ),
+    )
+    with TestClient(main.app) as client:
+        respuesta = client.delete(
+            "/administrador/usuarios/232",
+            headers=_headers(seguridad, 231, "administrador"),
+        )
+
+    assert respuesta.status_code == 503
+    assert database.buscar_usuario_por_id(232) is not None
 
 
 def test_persistencia_gateway_no_usa_database_url_como_fallback(monkeypatch):

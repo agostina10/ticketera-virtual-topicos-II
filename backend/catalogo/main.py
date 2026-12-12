@@ -24,6 +24,7 @@ from .database import (
     consultar_propiedad_y_estado_evento,
     consultar_todos_los_eventos,
     consultar_eventos_del_organizador,
+    contar_eventos_del_organizador,
     actualizar_evento_administrativo,
     eliminar_evento_borrador,
     guardar_evento,
@@ -286,6 +287,20 @@ def listar_eventos_del_organizador(
     return {
         "total": len(eventos),
         "eventos": eventos,
+    }
+
+
+@app.get(
+    "/interno/usuarios/{usuario_id}/referencias",
+    include_in_schema=False,
+)
+def consultar_referencias_usuario(
+    usuario_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("administrador")),
+):
+    return {
+        "usuario_id": usuario_id,
+        "referencias": contar_eventos_del_organizador(usuario_id),
     }
 
 

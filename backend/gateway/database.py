@@ -1,6 +1,6 @@
 import os
 
-from sqlalchemy import create_engine, func, select
+from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
@@ -55,6 +55,7 @@ def buscar_usuario_por_email(email):
                 Usuario.email,
                 Usuario.rol,
                 Usuario.contrasena_hash,
+                Usuario.activo,
             ).where(Usuario.email == email)
         ).first()
 
@@ -70,6 +71,7 @@ def buscar_usuario_por_id(usuario_id):
                 Usuario.email,
                 Usuario.rol,
                 Usuario.contrasena_hash,
+                Usuario.activo,
             ).where(Usuario.id == usuario_id)
         ).first()
 
@@ -79,7 +81,13 @@ def buscar_usuario_por_id(usuario_id):
 def listar_usuarios():
     with SessionLocal() as session:
         usuarios = session.execute(
-            select(Usuario.id, Usuario.nombre, Usuario.email, Usuario.rol)
+            select(
+                Usuario.id,
+                Usuario.nombre,
+                Usuario.email,
+                Usuario.rol,
+                Usuario.activo,
+            )
             .order_by(Usuario.id)
         ).all()
         return [
@@ -88,6 +96,7 @@ def listar_usuarios():
                 "nombre": usuario.nombre,
                 "email": usuario.email,
                 "rol": usuario.rol,
+                "activo": usuario.activo,
             }
             for usuario in usuarios
         ]
@@ -102,15 +111,22 @@ def actualizar_rol_usuario(usuario_id, nuevo_rol, administrador_id):
         if usuario.id == administrador_id and nuevo_rol != "administrador":
             raise ValueError("No podés cambiar tu propio rol.")
 
-        if usuario.rol == "administrador" and nuevo_rol != "administrador":
+        if (
+            usuario.rol == "administrador"
+            and usuario.activo
+            and nuevo_rol != "administrador"
+        ):
             cantidad_administradores = session.scalar(
                 select(func.count())
                 .select_from(Usuario)
-                .where(Usuario.rol == "administrador")
+                .where(
+                    Usuario.rol == "administrador",
+                    Usuario.activo.is_(True),
+                )
             )
             if cantidad_administradores <= 1:
                 raise ValueError(
-                    "Debe quedar al menos un administrador en la plataforma."
+                    "Debe quedar al menos un administrador activo en la plataforma."
                 )
 
         usuario.rol = nuevo_rol
@@ -119,6 +135,7 @@ def actualizar_rol_usuario(usuario_id, nuevo_rol, administrador_id):
             "nombre": usuario.nombre,
             "email": usuario.email,
             "rol": usuario.rol,
+            "activo": usuario.activo,
         }
 
 
@@ -130,8 +147,85 @@ def guardar_usuario(nombre, email, rol, contrasena_hash):
                 email=email,
                 rol=rol,
                 contrasena_hash=contrasena_hash,
+                activo=True,
             )
         )
+
+
+def obtener_usuario_vigente(usuario_id):
+    with SessionLocal() as session:
+        usuario = session.get(Usuario, usuario_id)
+        if usuario is None:
+            return None
+        return {
+            "id": usuario.id,
+            "rol": usuario.rol,
+            "activo": usuario.activo,
+        }
+
+
+def actualizar_estado_usuario(usuario_id, activo, administrador_id):
+    with SessionLocal.begin() as session:
+        if session.get_bind().dialect.name == "postgresql":
+            session.execute(text("SELECT pg_advisory_xact_lock(74104, 1)"))
+        usuario = session.execute(
+            select(Usuario).where(Usuario.id == usuario_id).with_for_update()
+        ).scalar_one_or_none()
+        if usuario is None:
+            return None
+        if usuario.id == administrador_id:
+            raise ValueError("No podés cambiar el estado de tu propia cuenta.")
+        if usuario.activo == activo:
+            return {
+                "id": usuario.id,
+                "nombre": usuario.nombre,
+                "email": usuario.email,
+                "rol": usuario.rol,
+                "activo": usuario.activo,
+            }
+        if usuario.rol == "administrador" and not activo:
+            administradores_activos = session.scalar(
+                select(func.count())
+                .select_from(Usuario)
+                .where(Usuario.rol == "administrador", Usuario.activo.is_(True))
+            )
+            if administradores_activos <= 1:
+                raise ValueError(
+                    "Debe quedar al menos un administrador activo en la plataforma."
+                )
+        usuario.activo = activo
+        return {
+            "id": usuario.id,
+            "nombre": usuario.nombre,
+            "email": usuario.email,
+            "rol": usuario.rol,
+            "activo": usuario.activo,
+        }
+
+
+def eliminar_usuario_sin_referencias(usuario_id, administrador_id):
+    with SessionLocal.begin() as session:
+        if session.get_bind().dialect.name == "postgresql":
+            session.execute(text("SELECT pg_advisory_xact_lock(74104, 1)"))
+        usuario = session.execute(
+            select(Usuario).where(Usuario.id == usuario_id).with_for_update()
+        ).scalar_one_or_none()
+        if usuario is None:
+            return None
+        if usuario.id == administrador_id:
+            raise ValueError("No podés eliminar tu propia cuenta.")
+        if usuario.rol == "administrador" and usuario.activo:
+            administradores_activos = session.scalar(
+                select(func.count())
+                .select_from(Usuario)
+                .where(Usuario.rol == "administrador", Usuario.activo.is_(True))
+            )
+            if administradores_activos <= 1:
+                raise ValueError(
+                    "No se puede eliminar al último administrador activo."
+                )
+        session.delete(usuario)
+        return True
 
 
 def crear_token_recuperacion(email):

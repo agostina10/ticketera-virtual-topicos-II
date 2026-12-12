@@ -41,3 +41,10 @@ El sistema MUST impedir desactivar o eliminar la última cuenta administrativa a
 #### Scenario: Último administrador
 - **WHEN** se intenta desactivar o eliminar al único administrador activo
 - **THEN** el sistema rechaza la operación y conserva una cuenta administrativa activa
+
+### Requirement: Protección de la propia cuenta administrativa
+El sistema MUST impedir que un administrador cambie el estado o elimine su propia cuenta.
+
+#### Scenario: Administrador intenta autodesactivarse
+- **WHEN** un administrador solicita desactivar, reactivar o eliminar su propia cuenta
+- **THEN** el sistema rechaza la operación y conserva la cuenta sin cambios

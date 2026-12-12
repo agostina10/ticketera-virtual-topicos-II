@@ -470,9 +470,45 @@ antes de registrar inventario. Los cambios de rol no permiten que un
 administrador se quite a sí mismo el rol ni que se quite el rol de administrador
 a la última cuenta administradora.
 
-Esta política se aplica únicamente a nuevas altas y cambios futuros de rol. No
-modifica usuarios, roles, hashes de contraseña, compras, eventos, historiales ni
-JWT existentes, y no requiere migraciones ni dependencias nuevas.
+### Ciclo de vida seguro de usuarios
+
+Cada usuario posee un estado persistido `activo`, inicializado en `true` para
+las cuentas existentes y las nuevas altas. Sólo un administrador puede cambiar
+ese estado mediante `PATCH /administrador/usuarios/{id}/estado` con
+`{"activo": true|false}`. Un administrador no puede cambiar el estado de su
+propia cuenta y la plataforma no permite desactivar al último administrador
+activo. Reactivar conserva el identificador, el rol, la contraseña y todos los
+historiales asociados.
+
+El Gateway consulta el estado persistido en cada operación autenticada. Por lo
+tanto, una cuenta desactivada no puede iniciar sesión ni reutilizar un JWT
+emitido antes de la desactivación; las solicitudes protegidas se rechazan antes
+de reenviarse a Catálogo o Ventas.
+
+`GET /administrador/usuarios/{id}/compras` permite al administrador consultar
+el historial existente de compras de una cuenta. `DELETE
+/administrador/usuarios/{id}` sólo elimina físicamente una cuenta sin compras
+ni eventos. Antes de borrar, Gateway consulta conteos internos de referencias a
+Ventas y Catálogo: si existe alguna referencia o cualquiera de esos servicios
+no responde o devuelve una respuesta inválida, la baja se rechaza y la
+alternativa segura es desactivar la cuenta. Tampoco se permite eliminar la
+cuenta propia ni al último administrador activo.
+
+La API de administración expone las acciones de desactivar/reactivar, ver
+compras y eliminar, además de conservar la administración de roles. Las
+confirmaciones y mensajes de error del cliente no sustituyen las validaciones de
+permisos ni de integridad del backend.
+
+La política de dominios se aplica únicamente a nuevas altas y cambios futuros
+de rol. El ciclo de vida incorpora la migración Gateway `0003_gateway_usuario_activo`;
+no modifica ni elimina usuarios, roles, hashes de contraseña, compras, eventos
+ni historiales existentes. No agrega dependencias.
+
+La revisión `0003_gateway_usuario_activo` se aplicó en la base Gateway. La
+verificación posterior confirmó que los 18 usuarios existentes conservaron sus
+identificadores, roles y hashes de contraseña, y quedaron inicializados con
+`activo=true`. Se generaron y comprobaron respaldos antes y después de la
+operación; Catálogo y Ventas no recibieron migraciones durante este cambio.
 
 El frontend guarda la identidad devuelta por `POST /login` en el almacenamiento
 local para mostrar el nombre y la navegación correspondiente. `mockups/auth-ui.js`

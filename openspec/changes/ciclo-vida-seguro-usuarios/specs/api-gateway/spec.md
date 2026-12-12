@@ -15,3 +15,11 @@ El Gateway MUST confirmar la ausencia de referencias con los servicios propietar
 #### Scenario: Verificación distribuida fallida
 - **WHEN** un servicio requerido no puede confirmar referencias
 - **THEN** el Gateway no elimina la cuenta y devuelve un error explícito
+
+### Requirement: Consulta administrativa de historial de compras
+El Gateway MUST permitir que únicamente un administrador consulte el historial
+de compras de un usuario, sin modificar las compras existentes.
+
+#### Scenario: Administrador consulta compras de una cuenta
+- **WHEN** un administrador solicita el historial de compras de un usuario existente
+- **THEN** el Gateway devuelve el historial confirmado por Ventas

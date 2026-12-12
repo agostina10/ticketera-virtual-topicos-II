@@ -16,7 +16,7 @@ Gateway administra autenticación y usuarios; Catálogo conserva propietarios de
 - **Autorización vigente:** el Gateway verifica el estado actual de la cuenta en cada operación protegida mediante una fuente autorizada o una versión de sesión; no confía solo en claims antiguos del JWT.
 - **Administración exclusiva:** altas de estado, reactivaciones y bajas se exponen solo al administrador; los usuarios no pueden desactivarse ni eliminarse a sí mismos.
 - **Baja física conservadora:** Gateway consulta referencias en servicios propietarios. Ante referencias existentes o dependencia no disponible, no elimina. La desactivación es la alternativa segura.
-- **Administradores protegidos:** el cambio de estado y baja se ejecutan con verificación transaccional de que queda al menos un administrador activo; además se impide que un administrador elimine/desactive su propia cuenta si con ello viola la garantía.
+- **Administradores protegidos:** el cambio de estado y baja se ejecutan con verificación transaccional de que queda al menos un administrador activo; como regla conservadora, un administrador no puede cambiar el estado ni eliminar su propia cuenta.
 - **Integridad histórica:** cuentas con compras o eventos no se borran. Sus identificadores permanecen para historial; un organizador inactivo pierde capacidad de administrar, sin alterar eventos ya existentes.
 
 ## Risks / Trade-offs
@@ -35,5 +35,4 @@ Gateway administra autenticación y usuarios; Catálogo conserva propietarios de
 
 ## Open Questions
 
-- Confirmar si administradores pueden desactivar su propia cuenta cuando aún permanece otro administrador activo; se propone permitirlo solo con confirmación reforzada.
 - Definir requisito legal/futuro de anonimización, fuera de este alcance.

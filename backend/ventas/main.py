@@ -29,6 +29,8 @@ from .database import (
     consultar_devoluciones_pendientes,
     consultar_evento_de_compras_cliente,
     consultar_compras_cliente,
+    consultar_compras_administrativas,
+    contar_compras_cliente,
     consultar_disponibilidad_eventos,
     consultar_inventario_evento,
     consultar_inventario_disponible,
@@ -82,6 +84,25 @@ def obtener_disponibilidad_eventos(ids: list[int] = Query(...)):
 @app.get("/compras/mias")
 def obtener_mis_compras(usuario=Depends(requerir_roles("cliente"))):
     return {"compras": consultar_compras_cliente(int(usuario["sub"]))}
+
+
+@app.get("/interno/usuarios/{usuario_id}/compras", include_in_schema=False)
+def obtener_compras_administrativas(
+    usuario_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("administrador")),
+):
+    return {"compras": consultar_compras_administrativas(usuario_id)}
+
+
+@app.get("/interno/usuarios/{usuario_id}/referencias", include_in_schema=False)
+def consultar_referencias_usuario(
+    usuario_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("administrador")),
+):
+    return {
+        "usuario_id": usuario_id,
+        "referencias": contar_compras_cliente(usuario_id),
+    }
 
 
 @app.post("/devoluciones", status_code=201)

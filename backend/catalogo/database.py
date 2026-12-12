@@ -1,6 +1,6 @@
 import os
 
-from sqlalchemy import create_engine, delete, select, update
+from sqlalchemy import create_engine, delete, func, select, update
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import sessionmaker
 
@@ -289,6 +289,15 @@ def consultar_eventos_del_organizador(organizador_id):
             }
             for evento in eventos
         ]
+
+
+def contar_eventos_del_organizador(organizador_id):
+    with SessionLocal() as session:
+        return session.scalar(
+            select(func.count()).select_from(Evento).where(
+                Evento.organizador_id == organizador_id
+            )
+        )
 
 
 def preparar_eliminacion(evento_id, propietario):

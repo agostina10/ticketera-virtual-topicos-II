@@ -14,6 +14,7 @@ class Usuario(Base):
     email: Mapped[str] = mapped_column(Text, nullable=False)
     rol: Mapped[str] = mapped_column(Text, nullable=False)
     contrasena_hash: Mapped[str | None] = mapped_column(Text)
+    activo: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     __table_args__ = (
         UniqueConstraint("email", name="uq_usuarios_email"),
