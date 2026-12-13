@@ -146,9 +146,9 @@ class FakeSessionFactory:
 @pytest.fixture
 def ventas(monkeypatch):
     monkeypatch.setenv(
-        "VENTAS_DATABASE_URL",
-        "postgresql+psycopg://test:test@localhost/ticketera_ventas_test",
-    )
+    "VENTAS_DATABASE_URL",
+    os.environ["VENTAS_DATABASE_URL"],
+)
     monkeypatch.setenv(
         "JWT_SECRET_KEY",
         "clave-secreta-de-prueba-con-longitud-suficiente",
@@ -2662,6 +2662,10 @@ def test_ventas_postgresql_idempotencia_y_conflicto_no_consumen_de_mas(
         [],
     )
     assert registro.status_code == 201
+
+    from ventas.colas import consultar_configuracion
+    configuracion = consultar_configuracion(evento_id)
+    assert configuracion["habilitada"] is False
 
     with engine.connect() as connection:
         ids = connection.execute(

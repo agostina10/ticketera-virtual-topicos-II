@@ -782,8 +782,7 @@ def test_navegacion_administrativa_expone_y_protege_panel_de_colas():
     assert 'href="styles.css"' in panel
     assert 'href="auth-ui.js"' not in panel
     assert 'src="auth-ui.js"' in panel
-    assert '"/administrador/eventos/${evento.id}/cola"' in panel
-
+    assert '`/administrador/eventos/${evento.id}/cola`' in panel
 
 def test_administrador_consulta_compras_y_elimina_solo_sin_referencias(
     gateway_store,

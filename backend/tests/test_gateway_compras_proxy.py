@@ -10,29 +10,40 @@ from fastapi.testclient import TestClient
 @pytest.fixture
 def gateway(monkeypatch):
     monkeypatch.setenv(
-        "DATABASE_URL",
-        "postgresql+psycopg://test:test@localhost/ticketera_gateway_test",
-    )
-    monkeypatch.setenv(
-        "GATEWAY_DATABASE_URL",
-        "postgresql+psycopg://test:test@localhost/ticketera_gateway_test",
-    )
-    monkeypatch.setenv(
         "JWT_SECRET_KEY",
         "clave-secreta-de-prueba-con-longitud-suficiente",
     )
     monkeypatch.setenv("VENTAS_URL", "http://ventas.test/")
 
     module = importlib.import_module("gateway.main")
+    database = importlib.import_module("gateway.database")
+
+    monkeypatch.setattr(
+        database,
+        "obtener_usuario_vigente",
+        lambda usuario_id: {
+            "activo": True,
+            "rol": {
+                42: "cliente",
+                43: "event_owner",
+                44: "administrador",
+            }[usuario_id],
+        },
+    )
+
     monkeypatch.setattr(module, "VENTAS_URL", "http://ventas.test/")
 
     with TestClient(module.app) as client:
         yield client, module
 
-
 def crear_token(rol="cliente"):
     seguridad = importlib.import_module("app.seguridad")
-    return seguridad.generar_token(42, rol)
+    usuario_id = {
+        "cliente": 42,
+        "event_owner": 43,
+        "administrador": 44,
+    }[rol]
+    return seguridad.generar_token(usuario_id, rol)
 
 
 def instalar_cliente_http(monkeypatch, module, respuesta=None, error=None):

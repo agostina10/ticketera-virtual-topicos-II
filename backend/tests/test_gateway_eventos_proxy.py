@@ -8,14 +8,25 @@ from fastapi.testclient import TestClient
 @pytest.fixture
 def gateway(monkeypatch):
     monkeypatch.setenv(
-        "GATEWAY_DATABASE_URL",
-        "postgresql+psycopg://test:test@localhost/ticketera_gateway_test",
-    )
-    monkeypatch.setenv(
         "JWT_SECRET_KEY",
         "clave-secreta-de-prueba-con-longitud-suficiente",
     )
     module = importlib.import_module("gateway.main")
+    database = importlib.import_module("gateway.database")
+
+    monkeypatch.setattr(
+        database,
+        "obtener_usuario_vigente",
+        lambda usuario_id: {
+            "activo": True,
+            "rol": {
+                42: "event_owner",
+                43: "cliente",
+                44: "administrador",
+            }[usuario_id],
+        },
+    )
+
     monkeypatch.setattr(module, "CATALOGO_URL", "http://catalogo.test")
     monkeypatch.setattr(module, "VENTAS_URL", "http://ventas.test")
 
@@ -25,8 +36,12 @@ def gateway(monkeypatch):
 
 def crear_token(rol="event_owner"):
     seguridad = importlib.import_module("app.seguridad")
-    return seguridad.generar_token(42, rol)
-
+    usuario_id = {
+        "event_owner": 42,
+        "cliente": 43,
+        "administrador": 44,
+    }[rol]
+    return seguridad.generar_token(usuario_id, rol)
 
 class FakeResponse:
     def __init__(self, status_code, content=None):

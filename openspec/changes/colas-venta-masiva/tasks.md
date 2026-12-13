@@ -25,5 +25,5 @@
 - [x] 4.1 Probar FIFO por evento, independencia entre eventos e idempotencia de admisión.
 - [x] 4.2 Probar expiración, recuperación de worker, reintentos y resultados terminales.
 - [x] 4.3 Probar concurrencia, backpressure y que Ventas evita toda sobreventa.
-- [ ] 4.4 Probar SSE, reconexión y consulta de respaldo con autorización.
-- [ ] 4.5 Ejecutar regresión de compra directa e indicador de disponibilidad en bases `_test`.
+- [x ] 4.4 Probar SSE, reconexión y consulta de respaldo con autorización.
+- [ X] 4.5 Ejecutar regresión de compra directa e indicador de disponibilidad en bases `_test`.
