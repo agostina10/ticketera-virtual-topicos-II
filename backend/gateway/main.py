@@ -5,6 +5,7 @@ import json
 from urllib.parse import quote
 from fastapi import File, UploadFile, Response
 import os
+from .chatbot import router as chatbot_router
 from fastapi.middleware.cors import CORSMiddleware
 
 import httpx
@@ -73,7 +74,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 install_http_request_logging(app, "gateway")
-
+app.include_router(chatbot_router)
 autenticacion_bearer = HTTPBearer()
 
 CATALOGO_URL = os.getenv(

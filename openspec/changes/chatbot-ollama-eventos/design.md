@@ -1,40 +1,102 @@
-# Design
+﻿# Design
 
 ## Context
 
-Gateway ya compone catálogo, disponibilidad y recomendaciones mediante HTTP. Ollama se incorporará posteriormente como proveedor local de lenguaje natural, pero no existe en el entorno actual ni se instalará durante este change de planificación.
+Gateway integra Catalogo, Ventas y recomendaciones mediante HTTP.
+Ollama ya se encuentra instalado en el entorno local.
+Se verificara el modelo disponible antes de implementar el chatbot.
 
 ## Goals / Non-Goals
 
-**Goals:** chat de solo lectura, datos reales, filtros conversacionales, límites de seguridad, degradación explícita y arquitectura de servicios existente.
+**Goals:** chatbot sencillo, conversacion guiada, opciones dinamicas,
+datos reales, disponibilidad actual, seguridad y manejo de errores.
 
-**Non-Goals:** compras, reservas, devoluciones, administración, modificación de datos, acceso directo a bases ajenas, entrenamiento de modelos o instalación/configuración de Ollama en este momento.
+**Non-Goals:** compras, reservas, devoluciones, administracion,
+filtros por precio, entrenamiento de modelos, bases vectoriales
+o nuevos microservicios.
 
 ## Decisions
 
-- **Gateway como orquestador:** el endpoint conversacional recibe el mensaje, obtiene datos estructurados por APIs de Catálogo/Ventas y llama a Ollama. El modelo nunca posee credenciales de servicios ni acceso a PostgreSQL.
-- **Herramientas internas de solo lectura:** Gateway resuelve filtros de categoría, ciudad, fecha, horario, público, presupuesto y disponibilidad con contratos existentes o extensiones explícitas. Ollama formula la respuesta usando solo resultados estructurados delimitados.
-- **Disponibilidad no transaccional:** toda cantidad mostrada es informativa; el chat redirige al flujo de compra, donde Ventas vuelve a validar atómicamente.
-- **Autenticación:** las consultas públicas pueden limitarse a eventos publicados; las sugerencias personalizadas requieren sesión de cliente y reutilizan el recomendador sin exponer historial completo al modelo.
-- **Protecciones:** límites de tamaño, frecuencia y timeout; sanitización de contexto; rechazo de instrucciones que pretendan acciones; registros con metadatos mínimos, sin tokens ni mensajes completos salvo política explícita aprobada.
-- **Degradación:** si Ollama falla, Gateway responde claramente que el asistente no está disponible; puede ofrecer filtros estructurados solo si se implementan como fallback explícito.
+- Gateway coordinara el chatbot mediante las APIs existentes.
+- Python controlara el flujo conversacional y los filtros.
+- Ollama interpretara consultas escritas en lenguaje natural.
+- El modelo no tendra acceso directo a PostgreSQL ni credenciales.
+- Las ciudades y categorias se obtendran dinamicamente del Catalogo.
+- Cada pregunta dependera de las respuestas anteriores.
+- Se incorporara el campo publico_destinatario en Catalogo.
+- Los valores permitidos seran familia, ninos, adolescentes,
+  adultos y sin_especificar.
+- Los eventos existentes conservaran sus datos y tendran inicialmente
+  el valor sin_especificar hasta su clasificacion verificada.
+- El organizador podra seleccionar el publico destinatario.
+- No se inferira el publico de un evento sin informacion suficiente.
+- La conversacion se mantendra temporalmente durante la sesion.
+- No se guardaran conversaciones completas de forma permanente.
+
+## Conversation Flow
+
+1. En que ciudad estas buscando eventos?
+2. Que tipo de evento te gustaria disfrutar?
+3. Para que publico estas buscando el evento?
+4. Cuando te gustaria asistir?
+5. Ver eventos coincidentes.
+
+Las opciones se obtendran de los eventos reales y se ajustaran
+a los filtros seleccionados anteriormente.
+
+Se permitira seleccionar cualquier ciudad, categoria, publico
+o fecha para ampliar la busqueda.
+
+## Results
+
+- Mostrar exclusivamente eventos publicados, futuros y disponibles.
+- Consultar la disponibilidad actual mediante Ventas.
+- Mostrar afiche, nombre, ciudad, lugar, fecha y disponibilidad.
+- Incorporar el boton Ver evento.
+- Incorporar el boton Iniciar una nueva conversacion.
+- Informar cuando no existan coincidencias.
+- Reiniciar la conversacion sin recargar la pagina.
+- Mantener los colores y tipografias actuales de TKT.
+
+## Security
+
+- El chatbot sera exclusivamente de consulta.
+- No permitira compras, devoluciones ni acciones administrativas.
+- La disponibilidad mostrada sera informativa.
+- Ventas validara nuevamente la disponibilidad al comprar.
+- Aplicar limites de frecuencia, longitud y timeout.
+- Sanitizar entradas y contexto enviado a Ollama.
+- No exponer credenciales, tokens ni informacion privada.
+- Las recomendaciones personalizadas requeriran autenticacion.
+- Informar claramente cuando Ollama no este disponible.
+- El flujo guiado podra continuar sin Ollama mediante filtros
+  estructurados, si esta alternativa se implementa y verifica.
 
 ## Risks / Trade-offs
 
-- Un modelo puede alucinar; el prompt y la presentación deben distinguir datos verificados de orientación y limitarse al contexto entregado.
-- Ollama local implica capacidad operativa no presente hoy; se requiere aprobación de modelo, hardware, URL y políticas antes de implementación.
-- Los datos de público destinatario pueden no estar estructurados en todos los eventos; se debe responder con ausencia de dato, no inferirlo.
+- Evitar respuestas inventadas mediante resultados reales.
+- No inferir el publico destinatario cuando no este registrado.
+- Utilizar un modelo liviano compatible con el equipo local.
+- No garantizar entradas hasta completar la compra.
 
 ## Migration Plan
 
-1. Aprobar modelo Ollama, despliegue local, límites y política de logging.
-2. Verificar o ampliar contratos estructurados de Catálogo/Ventas mediante cambios compatibles.
-3. Implementar endpoint Gateway y adaptador de Ollama sin accesos directos a bases.
-4. Agregar interfaz conversacional y pruebas con proveedor simulado antes de usar Ollama real.
-5. Realizar pruebas de seguridad, privacidad, timeout y regresión.
+1. Actualizar y validar OpenSpec.
+2. Verificar el modelo disponible en Ollama.
+3. Realizar respaldo de PostgreSQL.
+4. Crear migracion incremental de Catalogo.
+5. Actualizar modelos, contratos y formulario del organizador.
+6. Clasificar eventos existentes con informacion verificada.
+7. Implementar la logica conversacional en Gateway.
+8. Integrar Ollama y la interfaz del chatbot.
+9. Realizar pruebas funcionales, integracion y seguridad.
+10. Ejecutar regresion utilizando bases aisladas de prueba.
+11. Documentar los resultados y guardar los cambios en Git.
 
 ## Open Questions
 
-- Aprobar modelo Ollama, ubicación/URL, recursos mínimos y operación en desarrollo/producción.
-- Definir si el chat será público para eventos publicados o requerirá sesión desde su primera versión; se propone público limitado y personalizado autenticado.
-- Definir retención de telemetría conversacional; se propone no persistir el texto completo por defecto.
+- Modelo Ollama disponible y recursos necesarios.
+- URL y configuracion del proveedor local.
+- Confirmar acceso publico limitado o autenticado al chatbot.
+- Verificar la clasificacion de los eventos existentes.
+- Confirmar limites operativos y politica de telemetria.

@@ -1,29 +1,51 @@
-# Tasks
+﻿# Tasks
 
-## 1. Decisiones previas
+## 1. Decisiones y preparacion
 
-- [ ] 1.1 Aprobar modelo Ollama, endpoint, recursos, despliegue y política de retención de conversaciones.
-- [ ] 1.2 Aprobar acceso público limitado y recomendaciones personalizadas solo para clientes autenticados.
-- [ ] 1.3 Revisar campos disponibles de categoría, ciudad, fechas, horarios, público y presupuesto.
+- [ ] 1.1 Verificar modelo Ollama instalado, recursos, endpoint y configuracion.
+- [ ] 1.2 Confirmar consultas publicas sin autenticacion y recomendaciones personalizadas solo para clientes autenticados.
+- [ ] 1.3 Verificar los campos disponibles de ciudad, categoria, fecha y disponibilidad.
+- [ ] 1.4 Definir limites de uso, timeout y politica de privacidad.
 
-## 2. Contratos y composición segura
+## 2. Datos y contratos
 
-- [ ] 2.1 Definir contrato del chat, respuestas estructuradas, errores y límites de uso.
-- [ ] 2.2 Implementar adaptador Ollama con timeout, límites y proveedor simulado para pruebas.
-- [ ] 2.3 Implementar consultas HTTP de solo lectura a Catálogo, Ventas y recomendador cuando corresponda.
-- [ ] 2.4 Construir contexto mínimo, sanitizado y sin secretos ni historial completo.
+- [ ] 2.1 Definir contrato del chatbot, preguntas, respuestas y errores.
+- [ ] 2.2 Incorporar publico_destinatario al modelo de eventos mediante migracion incremental.
+- [ ] 2.3 Actualizar formulario de creacion de eventos del organizador.
+- [ ] 2.4 Verificar y clasificar eventos existentes sin inventar datos.
+- [ ] 2.5 Obtener ciudades y categorias dinamicamente desde Catalogo.
+- [ ] 2.6 Consultar disponibilidad mediante API de Ventas.
+- [ ] 2.7 Implementar adaptador Ollama y proveedor simulado para pruebas.
+- [ ] 2.8 Construir contexto minimo y seguro para el modelo.
 
-## 3. Experiencia y seguridad
+## 3. Desarrollo del chatbot
 
-- [ ] 3.1 Implementar endpoint y UI conversacional dentro de la arquitectura existente.
-- [ ] 3.2 Rechazar compras, devoluciones, modificaciones y toda acción administrativa por chat.
-- [ ] 3.3 Mostrar disponibilidad informativa y redirigir acciones al flujo autorizado.
-- [ ] 3.4 Implementar límites de frecuencia, tamaño y mensajes de degradación.
+- [ ] 3.1 Implementar endpoint conversacional en Gateway.
+- [ ] 3.2 Implementar preguntas guiadas de ciudad, categoria, publico y fecha.
+- [ ] 3.3 Presentar opciones dinamicas segun las respuestas anteriores.
+- [ ] 3.4 Mostrar eventos publicados, futuros y con entradas disponibles.
+- [ ] 3.5 Mostrar afiche, nombre, ubicacion, fecha y disponibilidad.
+- [ ] 3.6 Incorporar boton Ver evento.
+- [ ] 3.7 Permitir consultar detalles sin iniciar sesion.
+- [ ] 3.8 Redirigir al login si el usuario intenta comprar sin sesion, conservando el evento seleccionado.
+- [ ] 3.9 Redirigir al proceso de compra si el usuario ya esta autenticado.
+- [ ] 3.10 Incorporar boton Iniciar una nueva conversacion.
+- [ ] 3.11 Rechazar compras, devoluciones y acciones administrativas desde el chat.
+- [ ] 3.12 Implementar mensajes de error y degradacion ante servicios no disponibles.
+- [ ] 3.13 Mantener la estetica actual de TKT.
 
-## 4. Verificación
+## 4. Verificacion y pruebas
 
-- [ ] 4.1 Probar consultas por categoría, ciudad, fecha, horario, público, presupuesto y disponibilidad.
-- [ ] 4.2 Probar que no se inventen eventos, precios o cantidades ante datos ausentes.
-- [ ] 4.3 Probar autorización, privacidad de contexto, límites e intentos de prompt injection transaccional.
-- [ ] 4.4 Probar indisponibilidad de Ollama y de servicios upstream sin respuestas ficticias.
-- [ ] 4.5 Ejecutar regresión de catálogo, disponibilidad y recomendaciones en bases `_test`.
+- [ ] 4.1 Probar el flujo conversacional completo.
+- [ ] 4.2 Probar ciudades y categorias dinamicas.
+- [ ] 4.3 Probar filtros combinados y publico destinatario.
+- [ ] 4.4 Probar eventos sin disponibilidad y sin coincidencias.
+- [ ] 4.5 Probar acceso publico sin autenticacion.
+- [ ] 4.6 Probar redireccion al login y retorno al evento seleccionado.
+- [ ] 4.7 Probar acceso al proceso de compra con sesion iniciada.
+- [ ] 4.8 Probar restricciones transaccionales y seguridad.
+- [ ] 4.9 Probar privacidad, limites y prompt injection.
+- [ ] 4.10 Probar indisponibilidad de Ollama y servicios.
+- [ ] 4.11 Ejecutar pruebas de integracion y regresion en bases _test.
+- [ ] 4.12 Documentar resultados y evidencias.
+- [ ] 4.13 Validar OpenSpec y preparar commit y push.

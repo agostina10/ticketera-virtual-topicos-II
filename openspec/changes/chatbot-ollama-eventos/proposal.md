@@ -1,30 +1,48 @@
-# Proposal
+﻿# Proposal
 
 ## Why
 
-La recomendación actual no ofrece una interfaz conversacional y Etapa II dejó explícitamente fuera Ollama y chatbot. Se requiere una capacidad posterior para responder consultas de lenguaje natural sobre eventos usando información real, sin convertir el chat en un canal transaccional.
+Incorporar un asistente virtual sencillo que permita a los usuarios encontrar eventos mediante una conversación guiada, utilizando información real del sistema y opciones seleccionables.
 
 ## What Changes
 
-- Incorporar un chatbot integrado a la arquitectura existente y respaldado por Ollama.
-- Resolver consultas sobre categorías, ciudades, fechas, horarios, público destinatario, presupuesto y disponibilidad usando Catálogo, Ventas y, cuando corresponda, el recomendador existente mediante APIs.
-- Limitar el chatbot a consulta y orientación: no podrá comprar, solicitar o aprobar devoluciones, modificar usuarios ni eventos, ni ejecutar acciones administrativas.
-- Definir límites de seguridad, privacidad, timeouts, degradación ante Ollama no disponible y trazabilidad sin guardar contenido sensible innecesario.
-- Mantener Gateway como coordinador y prohibir accesos directos del chatbot a bases de datos de otros servicios.
+- Incorporar un chatbot conversacional guiado integrado con Ollama.
+- Obtener dinámicamente las ciudades y categorías de los eventos publicados.
+- Realizar preguntas según las respuestas anteriores del usuario.
+- Incorporar el público destinatario al modelo de eventos y al formulario del organizador.
+- Permitir seleccionar ciudad, categoría, público destinatario y fecha.
+- No solicitar presupuesto ni filtrar por precio.
+- Incorporar el botón Ver eventos coincidentes.
+- Mostrar únicamente eventos publicados, futuros y con entradas disponibles.
+- Mostrar afiche, nombre, ubicación, fecha, disponibilidad y acceso al detalle del evento.
+- Incorporar el botón Iniciar una nueva conversación.
+- Informar cuando no existan eventos coincidentes.
+- Limitar el chatbot a operaciones de consulta y orientación.
+- Prohibir compras, devoluciones y modificaciones administrativas desde el chatbot.
+- Mantener límites de seguridad, privacidad, timeouts y manejo de errores.
+- Mantener Gateway como coordinador, utilizando las APIs existentes.
 
 ## Capabilities
 
 ### New Capabilities
 
-- **chatbot-eventos:** consultas conversacionales de solo lectura sobre la oferta real de eventos.
+- **chatbot-eventos:** asistente conversacional guiado de solo lectura.
 
 ### Modified Capabilities
 
-- **api-gateway:** endpoint protegido, límites y composición segura de contexto para el chatbot.
-- **catalogo:** consulta estructurada de eventos publicados para responder filtros conversacionales.
-- **ventas:** consulta de disponibilidad actual como dato informativo no autorizador.
-- **event-recommendations:** reutilización opcional de recomendaciones existentes para clientes autenticados, sin cambiar su ranking.
+- **api-gateway:** coordinación del chatbot, seguridad y comunicación con Ollama.
+- **catalogo:** filtros dinámicos e incorporación del público destinatario.
+- **ventas:** consulta de disponibilidad actual de entradas.
+- **event-recommendations:** reutilización opcional de recomendaciones existentes, sin modificar su ranking.
 
 ## Impact
 
-La implementación futura requerirá disponer y configurar Ollama en el entorno autorizado, integrar un endpoint de solo lectura y agregar pruebas de seguridad y degradación. Este change no instala Ollama, no incorpora dependencias ni modifica código o bases de datos.
+Se incorporará una migración incremental en Catálogo para registrar el público destinatario, preservando los eventos existentes.
+
+Se actualizarán el formulario del organizador y la interfaz del chatbot, respetando la estética actual de TKT.
+
+Ollama ya se encuentra instalado en el entorno local. Se verificará el modelo disponible antes de implementar la integración.
+
+Se realizarán pruebas funcionales, de integración, seguridad y regresión utilizando bases de datos aisladas de prueba.
+
+No se instalarán componentes adicionales ni se modificarán bases de datos reales sin autorización previa.
