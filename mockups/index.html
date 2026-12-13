@@ -81,6 +81,7 @@
           </select>
         </div>
         <button class="button small" id="filter-button" type="button">Ver eventos</button>
+        <div style="grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:16px"><label><input type=checkbox id=solo-disponibles style="width:auto"> Mostrar &uacute;nicamente eventos con entradas disponibles</label><button class="button secondary small" id=clear-filters type=button>Limpiar filtros</button></div>
       </div>
 
       <div class="event-grid" id="event-grid" style="margin-top: 22px"></div>
@@ -207,13 +208,14 @@
             )) {
           throw new Error("No se pudo consultar la disponibilidad de los eventos.");
         }
+        const eventos = document.getElementById("solo-disponibles").checked ? datos.eventos.filter(evento => evento.entradas_disponibles > 0) : datos.eventos;
         document.getElementById("event-count").textContent =
-          `${datos.total} evento${datos.total === 1 ? "" : "s"} publicado${datos.total === 1 ? "" : "s"}`;
-        if (!datos.eventos.length) {
+          `${eventos.length} evento${eventos.length === 1 ? "" : "s"} publicado${eventos.length === 1 ? "" : "s"}`;
+        if (!eventos.length) {
           grid.innerHTML = "<p class=\"form-note\">No existen resultados para los filtros seleccionados.</p>";
           return;
         }
-        grid.innerHTML = datos.eventos.map(evento => tarjetaEvento(evento)).join("");
+        grid.innerHTML = eventos.map(evento => tarjetaEvento(evento)).join("");
       } catch (error) {
         grid.innerHTML = `<p class="form-note">${error.message}</p>`;
         document.getElementById("event-count").textContent = "Catálogo no disponible";
@@ -222,6 +224,12 @@
 
     document.getElementById("filter-button").addEventListener("click", cargarEventos);
     document.getElementById("buscar").addEventListener("input", cargarEventos);
+    document.getElementById('solo-disponibles').addEventListener('change', cargarEventos);
+    document.getElementById('clear-filters').addEventListener('click', () => {
+      for (const id of ['buscar','ciudad','fecha','categoria']) document.getElementById(id).value = '';
+      document.getElementById('solo-disponibles').checked = false;
+      cargarEventos();
+    });
     cargarRecomendaciones();
     cargarEventos();
   </script>

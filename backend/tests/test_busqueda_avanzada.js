@@ -1,0 +1,46 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const html = fs.readFileSync('../mockups/index.html','utf8');
+const js = html.split('<script>')[1].split('</script>')[0];
+const elementos = {};
+const document = {getElementById(id) {return elementos[id] ??= {value: '', checked: false, innerHTML: '', textContent: '', addEventListener(tipo, fn) {this[tipo] = fn;}};}};
+const eventos = [{id:1, nombre:'Disponible', fecha:'2027-01-01', precio:100, disponible:true, entradas_disponibles:10},{id:2, nombre:'Agotado', fecha:'2027-01-01', precio:100, disponible:false, entradas_disponibles:0}];
+const contexto = {document, URLSearchParams, Intl, localStorage:{getItem:()=>null}, fetch:async()=>({ok:true,json:async()=>({eventos,total:2})})};
+vm.createContext(contexto);
+vm.runInContext(js, contexto);
+async function probar() {
+  await contexto.cargarEventos();
+  assert.match(elementos['event-grid'].innerHTML, /Agotado/);
+  assert.match(elementos['event-count'].textContent, /^2 eventos/);
+  elementos['solo-disponibles'].checked = true;
+  await elementos['solo-disponibles'].change();
+  assert.match(elementos['event-grid'].innerHTML, /Disponible/);
+  assert.doesNotMatch(elementos['event-grid'].innerHTML, /Agotado/);
+  assert.match(elementos['event-count'].textContent, /^1 evento publicado/);
+  for (const id of ['buscar','ciudad','fecha','categoria']) elementos[id].value = 'prueba';
+  elementos['clear-filters'].click();
+  for (const id of ['buscar','ciudad','fecha','categoria']) assert.equal(elementos[id].value, '');
+  assert.equal(elementos['solo-disponibles'].checked, false);
+  await contexto.cargarEventos();
+  assert.match(elementos['event-count'].textContent, /^2 eventos/);
+  contexto.fetch = async url => {
+    const params = new URL(url).searchParams;
+    assert.equal(params.get('nombre'), 'Rock');
+    assert.equal(params.get('ciudad'), 'La Plata');
+    assert.equal(params.get('fecha'), '2027-01-01');
+    assert.equal(params.get('categoria'), 'Musica');
+    return {ok:true,json:async()=>({eventos:[],total:0})};
+  };
+  elementos.buscar.value = 'Rock';
+  elementos.ciudad.value = 'La Plata';
+  elementos.fecha.value = '2027-01-01';
+  elementos.categoria.value = 'Musica';
+  elementos['solo-disponibles'].checked = true;
+  await contexto.cargarEventos();
+  assert.match(elementos['event-count'].textContent, /^0 eventos/);
+  assert.match(elementos['event-grid'].innerHTML, /No existen resultados/);
+  console.log('Combinacion de filtros y ausencia de resultados aprobadas');
+  console.log('Pruebas de disponibilidad, contador y limpieza aprobadas');
+}
+probar().catch(error => {console.error(error); process.exitCode = 1;});
