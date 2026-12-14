@@ -109,23 +109,49 @@ def _guardar_usuario(nombre, email, rol, contrasena):
 
 def _solicitar_servicio(metodo, url, token, json_body=None):
     try:
+        headers = {}
+        if token:
+            headers["Authorization"] = f"Bearer {token}"
+
         with httpx.Client(timeout=5.0) as cliente:
             return cliente.request(
                 metodo,
                 url,
-                headers={"Authorization": f"Bearer {token}"},
+                headers=headers,
                 json=json_body,
             )
     except httpx.TimeoutException as error:
+        print(f"[GATEWAY] Timeout comunicando con {url}: {error!r}")
         raise HTTPException(
             status_code=504,
             detail="Un servicio interno tardó demasiado en responder",
         ) from error
     except httpx.RequestError as error:
+        print(f"[GATEWAY] Error conectando con {url}: {error!r}")
         raise HTTPException(
             status_code=503,
             detail="Un servicio interno no está disponible",
         ) from error
+
+# def _solicitar_servicio(metodo, url, token, json_body=None):
+#     try:
+#         with httpx.Client(timeout=5.0) as cliente:
+#             return cliente.request(
+#                 metodo,
+#                 url,
+#                 headers={"Authorization": f"Bearer {token}"},
+#                 json=json_body,
+#             )
+#     except httpx.TimeoutException as error:
+#         raise HTTPException(
+#             status_code=504,
+#             detail="Un servicio interno tardó demasiado en responder",
+#         ) from error
+#     except httpx.RequestError as error:
+#         raise HTTPException(
+#             status_code=503,
+#             detail="Un servicio interno no está disponible",
+#         ) from error
 
 
 def _validar_respuesta_servicio(respuesta, servicio, estados_aceptados):
