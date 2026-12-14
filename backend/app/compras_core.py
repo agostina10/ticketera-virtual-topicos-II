@@ -1,10 +1,12 @@
 import hashlib
 import json
+import logging
 from decimal import Decimal
 
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+logger = logging.getLogger("uvicorn.error").getChild("ventas.compras_core")
 
 def _buscar_replay(
     session,
@@ -335,6 +337,14 @@ def procesar_compra_agrupada(
     zona_id=None,
     cantidad=None,
 ):
+    logger.info(
+        "Compra recibida: cliente_id=%s evento_id=%s "
+        "tipo=%s cantidad=%s",
+        cliente_id,
+        evento_id,
+        "numerada" if asiento_ids else "general",
+        len(asiento_ids) if asiento_ids else cantidad,
+    )
     if bool(asiento_ids) == (zona_id is not None):
         raise ValueError("Debe indicar asientos o una zona, pero no ambos")
     if asiento_ids:
@@ -475,6 +485,13 @@ def procesar_compra_agrupada(
                             f"El asiento {asiento_id} no pertenece al evento"
                         )
                     if asiento["estado"] != "disponible":
+                        logger.warning(
+                            "Compra rechazada: asiento ocupado "
+                            "asiento_id=%s evento_id=%s estado=%s",
+                            asiento_id,
+                            evento_id,
+                            asiento["estado"],
+                        )
                         raise LookupError(
                             f"El asiento {asiento_id} no está disponible"
                         )
@@ -483,6 +500,11 @@ def procesar_compra_agrupada(
                             f"El asiento {asiento_id} no tiene precio asignado"
                         )
                     asientos_por_id[asiento_id] = asiento
+                    logger.info(
+                        "Asiento disponible: asiento_id=%s evento_id=%s",
+                        asiento_id,
+                        evento_id,
+                    )
 
                 for asiento_id in asiento_ids:
                     actualizacion = session.execute(
@@ -565,13 +587,27 @@ def procesar_compra_agrupada(
                     """),
                     {"zona_id": zona_id, "evento_id": evento_id},
                 ).mappings().first()
+
                 if zona is None:
                     raise LookupError("La zona no pertenece al evento")
+
                 if zona["precio_unitario"] is None:
                     raise LookupError("La zona no tiene precio asignado")
-                if zona["disponible"] < cantidad:
-                    raise LookupError("La zona no tiene disponibilidad suficiente")
 
+                logger.info(
+                    "Disponibilidad de zona: evento_id=%s zona_id=%s disponibles=%s solicitadas=%s",
+                    evento_id,
+                    zona_id,
+                    zona["disponible"],
+                    cantidad,
+                )
+
+                if zona["disponible"] < cantidad:
+                    logger.warning(
+                        "Compra rechazada: disponibilidad insuficiente en zona_id=%s",
+                        zona_id,
+                    )
+                    raise LookupError("La zona no tiene disponibilidad suficiente")
                 actualizacion = session.execute(
                     text("""
                         UPDATE zonas

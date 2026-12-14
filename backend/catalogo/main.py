@@ -1,5 +1,6 @@
 import os
 import re
+import logging
 from io import BytesIO
 from pathlib import Path as FilePath
 from uuid import uuid4
@@ -36,6 +37,8 @@ from .ventas_client import (
     VentasUnavailableError,
     confirmar_inventario_disponible,
 )
+
+logger = logging.getLogger("uvicorn.error").getChild("catalogo")
 
 
 app = FastAPI(
@@ -168,6 +171,12 @@ def crear_evento(
         evento.modalidad,
     )
 
+    logger.info(
+        "Evento creado: evento_id=%s usuario_id=%s estado=borrador",
+        evento_id,
+        usuario["sub"],
+    )
+
     return {
         "mensaje": "Evento creado correctamente",
         "id": evento_id,
@@ -175,16 +184,26 @@ def crear_evento(
         "estado": "borrador",
     }
 
-
 @app.patch("/eventos/{evento_id}/publicar", include_in_schema=False)
 def publicar_evento_endpoint(
     evento_id: int = Path(gt=0),
     usuario=Depends(requerir_roles("event_owner", "administrador")),
     credenciales: HTTPAuthorizationCredentials = Depends(esquema_seguridad),
 ):
+    logger.info(
+        "Solicitud de publicación: evento_id=%s usuario_id=%s",
+        evento_id,
+        usuario["sub"],
+    )
+
     es_administrador = usuario["rol"] == "administrador"
     propietario_y_estado = consultar_propiedad_y_estado_evento(evento_id)
+
     if propietario_y_estado is None or propietario_y_estado["estado"] != "borrador":
+        logger.warning(
+            "Publicación rechazada: evento inexistente o no es borrador evento_id=%s",
+            evento_id,
+        )
         raise HTTPException(
             status_code=404,
             detail=(
@@ -192,14 +211,21 @@ def publicar_evento_endpoint(
                 "o ya está publicado"
             ),
         )
+
     if (
         not es_administrador
         and propietario_y_estado["organizador_id"] != int(usuario["sub"])
     ):
+        logger.warning(
+            "Publicación no autorizada: evento_id=%s usuario_id=%s",
+            evento_id,
+            usuario["sub"],
+        )
         raise HTTPException(
             status_code=403,
             detail="El evento pertenece a otro organizador",
         )
+
     organizador_id = None if es_administrador else int(usuario["sub"])
 
     try:
@@ -208,13 +234,31 @@ def publicar_evento_endpoint(
             credenciales.credentials,
         )
     except InventarioNoDisponibleError as error:
+        logger.warning(
+            "Publicación rechazada: inventario no disponible evento_id=%s",
+            evento_id,
+        )
         raise HTTPException(status_code=409, detail=str(error)) from error
+
     except VentasTimeoutError as error:
+        logger.warning(
+            "Timeout de Ventas: evento_id=%s",
+            evento_id,
+        )
         raise HTTPException(status_code=504, detail=str(error)) from error
+
     except VentasUnavailableError as error:
+        logger.error(
+            "Servicio de Ventas no disponible: evento_id=%s",
+            evento_id,
+        )
         raise HTTPException(status_code=503, detail=str(error)) from error
 
     if not marcar_evento_publicado(evento_id, organizador_id):
+        logger.warning(
+            "No se pudo publicar el evento: evento_id=%s",
+            evento_id,
+        )
         raise HTTPException(
             status_code=404,
             detail=(
@@ -222,6 +266,12 @@ def publicar_evento_endpoint(
                 "o ya está publicado"
             ),
         )
+
+    logger.info(
+        "Evento publicado correctamente: evento_id=%s usuario_id=%s",
+        evento_id,
+        usuario["sub"],
+    )
 
     return {
         "mensaje": "Evento publicado correctamente",
@@ -341,20 +391,60 @@ def obtener_imagen(nombre: str):
 
 
 @app.patch("/eventos/{evento_id}", include_in_schema=False)
-def editar_evento(evento: ActualizarEvento, evento_id: int = Path(gt=0), usuario=Depends(requerir_roles("event_owner", "administrador"))):
+def editar_evento(
+    evento: ActualizarEvento,
+    evento_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("event_owner", "administrador")),
+):
+    logger.info(
+        "Solicitud de edición: evento_id=%s usuario_id=%s",
+        evento_id,
+        usuario["sub"],
+    )
+
     actual = consultar_propiedad_y_estado_evento(evento_id)
+
     if actual is not None and actual["estado"] != "borrador":
+        logger.warning(
+            "Edición rechazada: evento no es borrador evento_id=%s",
+            evento_id,
+        )
         raise HTTPException(409, "Solo se editan borradores")
+
     cambios = evento.model_dump(exclude_unset=True)
+
     if "fecha" in cambios:
         cambios["fecha"] = cambios["fecha"].isoformat()
+
     propietario = None if usuario["rol"] == "administrador" else int(usuario["sub"])
+
     try:
-        resultado = actualizar_evento_administrativo(evento_id, cambios, organizador_id=propietario)
+        resultado = actualizar_evento_administrativo(
+            evento_id,
+            cambios,
+            organizador_id=propietario,
+        )
     except PermissionError as error:
+        logger.warning(
+            "Edición no autorizada: evento_id=%s motivo=%s",
+            evento_id,
+            str(error),
+        )
         raise HTTPException(403, str(error)) from error
+
     if resultado is None:
+        logger.warning(
+            "Edición rechazada: evento inexistente evento_id=%s",
+            evento_id,
+        )
         raise HTTPException(404, "Evento no encontrado")
+
+    logger.info(
+        "Evento editado correctamente: evento_id=%s usuario_id=%s",
+        evento_id,
+        usuario["sub"],
+    )
+
     return resultado
 
 
@@ -371,20 +461,94 @@ def autorizar_eliminacion(evento_id: int = Path(gt=0), usuario=Depends(requerir_
     return {"autorizado": True}
 
 @app.delete("/eventos/{evento_id}", include_in_schema=False)
-def eliminar_evento(evento_id: int = Path(gt=0), usuario=Depends(requerir_roles("event_owner", "administrador")), credenciales=Depends(esquema_seguridad)):
+def eliminar_evento(
+    evento_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("administrador")),
+    credenciales=Depends(esquema_seguridad),
+):
+    administrador_id = int(usuario["sub"])
+
+    logger.info(
+        "Solicitud de eliminación: evento_id=%s administrador_id=%s",
+        evento_id,
+        administrador_id,
+    )
+
     try:
-        estado = preparar_eliminacion(evento_id, None if usuario["rol"] == "administrador" else int(usuario["sub"]))
-    except PermissionError as error: raise HTTPException(403, str(error)) from error
-    except ValueError as error: raise HTTPException(409, str(error)) from error
-    if estado is None: raise HTTPException(404, "Evento no encontrado")
+        estado = preparar_eliminacion(evento_id, None)
+
+    except PermissionError as error:
+        logger.warning(
+            "Eliminación no autorizada: evento_id=%s motivo=%s",
+            evento_id,
+            str(error),
+        )
+        raise HTTPException(403, str(error)) from error
+
+    except ValueError as error:
+        logger.warning(
+            "Eliminación rechazada: evento_id=%s motivo=%s",
+            evento_id,
+            str(error),
+        )
+        raise HTTPException(409, str(error)) from error
+
+    if estado is None:
+        logger.warning(
+            "Eliminación rechazada: evento inexistente evento_id=%s",
+            evento_id,
+        )
+        raise HTTPException(404, "Evento no encontrado")
+
     url = os.getenv("VENTAS_URL", "http://127.0.0.1:8003").rstrip("/")
+
     try:
-        r = httpx.delete(f"{url}/interno/eventos/{evento_id}/inventario", headers={"Authorization": f"Bearer {credenciales.credentials}"}, timeout=10)
+        r = httpx.delete(
+            f"{url}/interno/eventos/{evento_id}/inventario",
+            headers={
+                "Authorization": f"Bearer {credenciales.credentials}"
+            },
+            timeout=10,
+        )
+
     except httpx.RequestError as error:
-        raise HTTPException(503, "Eliminación pendiente. Reintentá desde el panel.") from error
+        logger.error(
+            "Error de comunicación con Ventas al eliminar evento_id=%s",
+            evento_id,
+        )
+        raise HTTPException(
+            503,
+            "Eliminación pendiente. Reintentá desde el panel.",
+        ) from error
+
     if r.status_code == 409:
         finalizar_eliminacion(evento_id, estado, restaurar=True)
-        raise HTTPException(409, "No se puede eliminar un evento con compras asociadas")
-    if r.status_code != 204: raise HTTPException(503, "Eliminación pendiente. Reintentá desde el panel.")
+        logger.warning(
+            "Eliminación rechazada: existen compras asociadas evento_id=%s",
+            evento_id,
+        )
+        raise HTTPException(
+            409,
+            "No se puede eliminar un evento con compras asociadas",
+        )
+
+    if r.status_code != 204:
+        logger.error(
+            "Eliminación pendiente: Ventas respondió status=%s evento_id=%s",
+            r.status_code,
+            evento_id,
+        )
+        raise HTTPException(
+            503,
+            "Eliminación pendiente. Reintentá desde el panel.",
+        )
+
     finalizar_eliminacion(evento_id, estado)
+
+    logger.info(
+        "Evento eliminado correctamente: evento_id=%s administrador_id=%s",
+        evento_id,
+        administrador_id,
+    )
+
     return {"mensaje": "Evento eliminado correctamente"}

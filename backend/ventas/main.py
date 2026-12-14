@@ -1,3 +1,4 @@
+import logging
 import uvicorn
 from fastapi import Depends, FastAPI, HTTPException, Path, Query, Response
 from fastapi.security import HTTPAuthorizationCredentials
@@ -51,6 +52,7 @@ from .colas import (
     reclamar_turno_para_compra,
 )
 
+logger = logging.getLogger("uvicorn.error").getChild("ventas")
 
 app = FastAPI(
     title="Ticketera Virtual - Servicio de Ventas",
@@ -131,12 +133,20 @@ def solicitar_devolucion_cliente(
     usuario=Depends(requerir_roles("cliente")),
 ):
     cliente_id = int(usuario["sub"])
+
+    logger.info(
+        "Solicitud de devolución recibida: cliente_id=%s compras=%s",
+        cliente_id,
+        solicitud.compra_ids,
+    )
+
     try:
         evento_id = consultar_evento_de_compras_cliente(
             cliente_id,
             solicitud.compra_ids,
         )
         inicio_evento = obtener_inicio_evento(evento_id)
+
         estado, devolucion = solicitar_devolucion(
             cliente_id,
             solicitud.operation_id,
@@ -144,17 +154,47 @@ def solicitar_devolucion_cliente(
             solicitud.motivo,
             inicio_evento,
         )
+
+        logger.info(
+            "Solicitud de devolución procesada: cliente_id=%s evento_id=%s estado=%s",
+            cliente_id,
+            evento_id,
+            estado,
+        )
+
     except CatalogoTimeoutError as error:
+        logger.warning(
+            "Devolución no procesada: timeout de Catálogo cliente_id=%s",
+            cliente_id,
+        )
         raise HTTPException(status_code=504, detail=str(error)) from error
+
     except CatalogoUnavailableError as error:
+        logger.warning(
+            "Devolución no procesada: Catálogo no disponible cliente_id=%s",
+            cliente_id,
+        )
         raise HTTPException(status_code=503, detail=str(error)) from error
+
     except (LookupError, ValueError, DevolucionConflictError) as error:
+        logger.warning(
+            "Solicitud de devolución rechazada: cliente_id=%s motivo=%s",
+            cliente_id,
+            str(error),
+        )
         raise HTTPException(status_code=409, detail=str(error)) from error
 
     if estado == "idempotente":
         response.status_code = 200
-        return {"mensaje": "Solicitud de devolución existente devuelta", "devolucion": devolucion}
-    return {"mensaje": "Solicitud de devolución registrada", "devolucion": devolucion}
+        return {
+            "mensaje": "Solicitud de devolución existente devuelta",
+            "devolucion": devolucion,
+        }
+
+    return {
+        "mensaje": "Solicitud de devolución registrada",
+        "devolucion": devolucion,
+    }
 
 
 @app.get("/devoluciones/mias")
@@ -173,15 +213,39 @@ def decidir_devolucion_administrativa(
     devolucion_id: int = Path(gt=0),
     usuario=Depends(requerir_roles("administrador")),
 ):
+    administrador_id = int(usuario["sub"])
+
+    logger.info(
+        "Decisión de devolución: administrador_id=%s devolucion_id=%s decision=%s",
+        administrador_id,
+        devolucion_id,
+        solicitud.decision,
+    )
+
     try:
         devolucion = decidir_devolucion(
             devolucion_id,
-            int(usuario["sub"]),
+            administrador_id,
             solicitud.decision,
             solicitud.motivo,
         )
+
+        logger.info(
+            "Devolución resuelta correctamente: administrador_id=%s devolucion_id=%s decision=%s",
+            administrador_id,
+            devolucion_id,
+            solicitud.decision,
+        )
+
     except (LookupError, DevolucionConflictError) as error:
+        logger.warning(
+            "Error al resolver devolución: administrador_id=%s devolucion_id=%s motivo=%s",
+            administrador_id,
+            devolucion_id,
+            str(error),
+        )
         raise HTTPException(status_code=409, detail=str(error)) from error
+
     return {"mensaje": "Devolución resuelta", "devolucion": devolucion}
 
 
@@ -227,9 +291,23 @@ def comprar_entrada(
             solicitud.zona_id,
             cantidad,
         )
+        logger.info(
+            "Resultado de compra: cliente_id=%s evento_id=%s estado=%s",
+            usuario["sub"],
+            solicitud.evento_id,
+            estado,
+        )
         confirmada = True
+
     except (LookupError, ValueError, ColaConflictError) as error:
+        logger.warning(
+            "Compra rechazada: cliente_id=%s evento_id=%s motivo=%s",
+            usuario["sub"],
+            solicitud.evento_id,
+            str(error),
+        )
         raise HTTPException(status_code=409, detail=str(error)) from error
+
     finally:
         finalizar_turno_compra(turno_id, confirmada)
 
@@ -244,7 +322,6 @@ def comprar_entrada(
         "mensaje": "Compra registrada correctamente",
         "compra": compra,
     }
-
 
 @app.get("/eventos/{evento_id}/cola")
 def obtener_configuracion_cola(evento_id: int = Path(gt=0)):

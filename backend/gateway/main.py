@@ -1,26 +1,38 @@
 import re
 import time
 import json
-import json
-from urllib.parse import quote
-from fastapi import File, UploadFile, Response
+import logging
 import os
-from .chatbot import router as chatbot_router
-from fastapi.middleware.cors import CORSMiddleware
-
 import httpx
-from pydantic import BaseModel, EmailStr, Field
-from fastapi import Depends, FastAPI, HTTPException, Path, Query
+
+from urllib.parse import quote
+
+from fastapi import (
+    File,
+    UploadFile,
+    Response,
+    Depends,
+    FastAPI,
+    HTTPException,
+    Path,
+    Query,
+)
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.encoders import jsonable_encoder
+
+from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy.exc import IntegrityError
+
+from .chatbot import router as chatbot_router
 
 from app.autenticacion import requerir_roles, validar_rol
 from app.compras import SolicitudCompraAgrupada
 from app.devoluciones import DecisionDevolucion, SolicitudDevolucion
 from app.eventos import ActualizarEvento, CrearEvento
 from app.http_logging import install_http_request_logging
+
 from app.usuarios import (
     InicioSesion,
     RolUsuario,
@@ -29,12 +41,14 @@ from app.usuarios import (
     es_email_institucional,
     validar_rol_para_email,
 )
+
 from app.seguridad import (
     verificar_contrasena,
     generar_hash,
     generar_token,
-    verificar_token
+    verificar_token,
 )
+
 from .database import (
     actualizar_rol_usuario,
     actualizar_estado_usuario,
@@ -46,21 +60,27 @@ from .database import (
     eliminar_usuario_sin_referencias,
     guardar_usuario,
 )
+
 from .recommendations import (
     invalidar_cache_por_cambio_evento,
     invalidar_recomendaciones_cliente,
     recomponer_recomendaciones_cacheadas,
 )
+
 from .recommendation_cache import (
     CATALOGO_TTL_SECONDS,
     RECOMENDACIONES_TTL_SECONDS,
 )
 
 
+logger = logging.getLogger("uvicorn.error").getChild("gateway")
+
+
 app = FastAPI(
     title="Ticketera Virtual - API Gateway",
     version="1.0.0"
 )
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -73,6 +93,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
 install_http_request_logging(app, "gateway")
 app.include_router(chatbot_router)
 autenticacion_bearer = HTTPBearer()
@@ -273,6 +294,9 @@ def iniciar_sesion(datos: InicioSesion):
     usuario = buscar_usuario_por_email(str(datos.email).strip().lower())
 
     if usuario is None:
+        logger.warning(
+            "Inicio de sesión rechazado: usuario inexistente"
+        )
         raise HTTPException(
             status_code=401,
             detail="Credenciales incorrectas"
@@ -284,15 +308,32 @@ def iniciar_sesion(datos: InicioSesion):
         datos.contrasena,
         contrasena_hash
     ):
+        logger.warning(
+            "Inicio de sesión rechazado: credenciales incorrectas usuario_id=%s",
+            id_usuario,
+        )
         raise HTTPException(
             status_code=401,
             detail="Credenciales incorrectas"
         )
 
     if not activo:
-        raise HTTPException(status_code=403, detail="La cuenta está desactivada")
+        logger.warning(
+            "Inicio de sesión rechazado: cuenta desactivada usuario_id=%s",
+            id_usuario,
+        )
+        raise HTTPException(
+            status_code=403,
+            detail="La cuenta está desactivada"
+        )
 
     token = generar_token(id_usuario, rol)
+
+    logger.info(
+        "Inicio de sesión exitoso: usuario_id=%s rol=%s",
+        id_usuario,
+        rol,
+    )
 
     return {
         "mensaje": "Inicio de sesión correcto",
@@ -305,8 +346,6 @@ def iniciar_sesion(datos: InicioSesion):
             "rol": rol
         }
     }
-
-
 class SolicitudRecuperacion(BaseModel):
     email: EmailStr
 
