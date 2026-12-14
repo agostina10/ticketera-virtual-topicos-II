@@ -16,16 +16,31 @@ def gateway(monkeypatch):
         "JWT_SECRET_KEY",
         "clave-secreta-de-prueba-con-longitud-suficiente",
     )
+
     module = importlib.import_module("gateway.main")
+    database = importlib.import_module("gateway.database")
+
+    monkeypatch.setattr(
+        database,
+        "obtener_usuario_vigente",
+        lambda usuario_id: {
+            "id": usuario_id,
+            "rol": "cliente" if usuario_id == 42 else "event_owner",
+            "activo": True,
+        } if usuario_id in (42, 43) else None,
+    )
+
     monkeypatch.setattr(module, "CATALOGO_URL", "http://catalogo.test")
     monkeypatch.setattr(module, "VENTAS_URL", "http://ventas.test")
+
     with TestClient(module.app) as client:
         yield client, module
 
 
 def crear_token(rol="cliente"):
     seguridad = importlib.import_module("app.seguridad")
-    return seguridad.generar_token(42, rol)
+    usuario_id = 42 if rol == "cliente" else 43
+    return seguridad.generar_token(usuario_id, rol)
 
 
 def recomendacion(evento_id=71):
