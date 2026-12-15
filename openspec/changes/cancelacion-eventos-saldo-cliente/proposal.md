@@ -1,4 +1,4 @@
-﻿# Proposal
+# Proposal
 
 ## Why
 
@@ -14,7 +14,7 @@ Ademas, se incorporara un saldo a favor para que los clientes puedan utilizar lo
 - Conservar el historial de eventos cancelados y sus compras.
 - Impedir nuevas compras para eventos cancelados.
 - Cancelar las solicitudes de cola pendientes de eventos cancelados.
-- Acreditar el 100% del importe correspondiente a las entradas activas de eventos cancelados.
+- Acreditar el 100% del importe abonado correspondiente a las entradas activas de eventos cancelados.
 - Acreditar el importe de las devoluciones aprobadas en el saldo del cliente.
 - Evitar reintegros duplicados.
 - Informar al cliente sobre las cancelaciones y los reintegros.
@@ -23,6 +23,11 @@ Ademas, se incorporara un saldo a favor para que los clientes puedan utilizar lo
 - Mantener la seguridad, concurrencia e idempotencia de las operaciones.
 - Actualizar la cache y las recomendaciones cuando se cancele o elimine un evento.
 - Conservar las funcionalidades existentes.
+
+- Incorporar medios de pago simulados.
+- Diferenciar importes abonados y pendientes.
+- Reintegrar exclusivamente los importes abonados.
+- No almacenar datos bancarios ni numeros de tarjetas.
 
 ## Capabilities
 

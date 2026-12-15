@@ -45,6 +45,62 @@
     let inventario = null;
     let seleccion = null;
     let enviando = false;
+    let saldoDisponible = null;
+    let totalSeleccion = 0;
+    let operacionPendiente = null;
+
+    async function cargarSaldo() {
+      saldoDisponible = null;
+      const token = localStorage.getItem("ticketera_token");
+      if (!token) return;
+      try {
+        const r = await fetch(`${API}/saldo/mio`, {
+          headers: {Authorization: `Bearer ${token}`}
+        });
+        if (!r.ok) return;
+        const datos = await r.json();
+        const saldo = Number(datos.saldo);
+        if (Number.isFinite(saldo) && saldo >= 0) {
+          saldoDisponible = saldo;
+        }
+      } catch {}
+    }
+
+    function actualizarPago(total) {
+      totalSeleccion = total;
+      const usar = document.getElementById("usar-saldo");
+      const medio = document.getElementById("medio-pago");
+      const dato = document.getElementById("dato-pago");
+
+      usar.disabled = enviando || !saldoDisponible;
+      if (!saldoDisponible) usar.checked = false;
+
+      const aplicado = usar.checked
+        ? Math.min(saldoDisponible || 0, total) : 0;
+
+      const restante = Math.max(0,
+        Math.round((total - aplicado) * 100) / 100);
+
+      document.getElementById("saldo-aplicado").textContent = moneda(aplicado);
+      document.getElementById("importe-restante").textContent = moneda(restante);
+
+      medio.disabled = enviando || restante === 0;
+      const requiereDato = restante > 0 &&
+        ["credito", "debito", "transferencia"].includes(medio.value);
+
+      dato.hidden = !requiereDato;
+      dato.disabled = enviando || !requiereDato;
+      dato.placeholder = medio.value === "transferencia"
+        ? "Referencia ficticia" : "Numero ficticio de tarjeta";
+
+      document.getElementById("aviso-efectivo").hidden =
+        restante === 0 || medio.value !== "efectivo";
+
+      return restante === 0 || (
+        !!medio.value && (!requiereDato || !!dato.value.trim())
+      );
+    }
+
 
     const moneda = valor => new Intl.NumberFormat("es-AR", {
       style: "currency",
@@ -115,10 +171,11 @@
         }
         quantityInput.setAttribute("aria-invalid", String(!cantidadValida));
       }
+      const pagoValido = actualizarPago(total);
       const confirmarButton = document.getElementById("confirmar-compra");
       if (confirmarButton) {
         confirmarButton.disabled =
-          enviando || !seleccion || !cantidadValida;
+          enviando || !seleccion || !cantidadValida || !pagoValido;
       }
     }
 
@@ -136,7 +193,9 @@
         return;
       }
       const body = {
-        operation_id: crypto.randomUUID(),
+        usar_saldo: document.getElementById("usar-saldo").checked,
+        medio_pago: document.getElementById("medio-pago").disabled
+          ? "saldo" : document.getElementById("medio-pago").value,
         evento_id: id
       };
       if (seleccion.tipo === "numerada") {
@@ -145,6 +204,19 @@
         body.zona_id = seleccion.id;
         body.cantidad = seleccion.cantidad;
       }
+
+      if (!actualizarPago(totalSeleccion)) return;
+
+      const firma = JSON.stringify(body);
+
+      if (!operacionPendiente || operacionPendiente.firma !== firma) {
+        operacionPendiente = {
+          firma,
+          id: crypto.randomUUID()
+        };
+      }
+
+      body.operation_id = operacionPendiente.id;
 
       enviando = true;
       resumen();
@@ -254,6 +326,7 @@
         const asientosSinFilaPanel = !seats && asientosSinFila
           ? `<section class="card panel">${asientosSinFila}</section>`
           : "";
+        await cargarSaldo();
         const nombreEvento = escapar(evento.nombre);
 
         contenedor.innerHTML = `
@@ -287,6 +360,38 @@
               </div>
               <hr class="divider">
               <div class="summary-row"><strong>Total</strong><strong id="summary-total">$0</strong></div>
+              <hr class="divider">
+              <h3>Medios de pago</h3>
+              <p>Saldo disponible: <strong>${saldoDisponible === null ? "No disponible" : moneda(saldoDisponible)}</strong></p>
+              <label>
+                <input type="checkbox" id="usar-saldo">
+                Utilizar mi saldo a favor
+              </label>
+              <div class="summary-row">
+                <span>Saldo aplicado</span>
+                <strong id="saldo-aplicado">$0</strong>
+              </div>
+              <div class="summary-row">
+                <span>Importe restante</span>
+                <strong id="importe-restante">$0</strong>
+              </div>
+              <div class="field">
+                <label for="medio-pago">Medio de pago</label>
+                <select id="medio-pago">
+                  <option value="">Selecciona un medio de pago</option>
+                  <option value="credito">Tarjeta de credito</option>
+                  <option value="debito">Tarjeta de debito</option>
+                  <option value="transferencia">Transferencia bancaria</option>
+                  <option value="efectivo">Efectivo en boleteria</option>
+                </select>
+                <input id="dato-pago" type="text"
+                  autocomplete="off" maxlength="40" hidden
+                  aria-label="Dato ficticio de pago">
+              </div>
+              <p class="form-note">Pago simulado. No ingreses datos bancarios reales.</p>
+              <p class="form-note" id="aviso-efectivo" hidden>
+                Recorda presentarte en la boleteria al menos 15 minutos antes del inicio del evento para abonar y retirar tus entradas.
+              </p>
               <button class="button" type="button" id="confirmar-compra" style="width:100%;margin-top:22px">Confirmar compra</button>
               <p class="form-note" id="compra-error" role="status" aria-live="polite"></p>
               <p class="form-note" style="margin-top:13px">La selección visual no confirma ni reserva entradas.</p>
@@ -359,6 +464,12 @@
             : Number(event.currentTarget.value);
           resumen();
         });
+        document.getElementById("usar-saldo").addEventListener("change", resumen);
+        document.getElementById("medio-pago").addEventListener("change", () => {
+          document.getElementById("dato-pago").value = "";
+          resumen();
+        });
+        document.getElementById("dato-pago").addEventListener("input", resumen);
         document.getElementById("confirmar-compra").addEventListener("click", confirmar);
         resumen();
       } catch (error) {

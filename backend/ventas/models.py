@@ -106,6 +106,8 @@ class Zona(Base):
 
 
 class OperacionCompra(Base):
+    medio_pago: Mapped[str | None] = mapped_column(Text, nullable=True)
+
     saldo_aplicado: Mapped[Decimal] = mapped_column(
         Numeric(14, 2), nullable=False,
         default=Decimal("0.00"), server_default="0.00"

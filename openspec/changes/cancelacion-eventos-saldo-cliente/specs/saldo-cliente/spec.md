@@ -1,4 +1,4 @@
-﻿## ADDED Requirements
+## ADDED Requirements
 
 ### Requirement: Saldo a favor del cliente
 El sistema MUST mantener un saldo individual, interno y simulado para cada cliente, inicialmente igual a cero.
@@ -16,7 +16,7 @@ El sistema MUST acreditar el importe correspondiente a las devoluciones aprobada
 
 #### Scenario: Evento cancelado
 - **WHEN** se confirma la cancelacion de un evento
-- **THEN** cada cliente recibe el importe de sus entradas activas segun los precios historicos registrados
+- **THEN** cada cliente recibe el importe de sus entradas activas segun los importes abonados y los precios historicos registrados
 
 #### Scenario: Entrada previamente devuelta
 - **WHEN** se cancela un evento que contiene entradas previamente devueltas
@@ -54,3 +54,34 @@ El sistema MUST informar al cliente mediante la interfaz cuando se acredite un r
 #### Scenario: Reintegro por cancelacion
 - **WHEN** el cliente consulta sus compras despues de una cancelacion
 - **THEN** visualiza el evento cancelado y el importe acreditado
+
+
+### Requirement: Medios de pago simulados
+El sistema MUST permitir seleccionar credito, debito, transferencia o efectivo en boleteria cuando exista un importe restante por pagar.
+
+#### Scenario: Pago total con saldo
+- **WHEN** el saldo aplicado cubre el total
+- **THEN** no se requiere otro medio de pago
+
+#### Scenario: Pago electronico simulado
+- **WHEN** el cliente selecciona credito, debito o transferencia y confirma la compra
+- **THEN** el sistema registra el pago simulado sin almacenar datos bancarios
+
+#### Scenario: Pago en efectivo
+- **WHEN** el cliente selecciona efectivo
+- **THEN** el sistema registra el importe pendiente e informa que debe presentarse en boleteria al menos 15 minutos antes del evento
+
+### Requirement: Reintegro de importes abonados
+El sistema MUST reintegrar solamente los importes abonados por las entradas correspondientes.
+
+#### Scenario: Reserva sin pago
+- **WHEN** se cancela o devuelve una entrada reservada en efectivo sin saldo aplicado
+- **THEN** no se acredita dinero al cliente
+
+#### Scenario: Reserva con saldo parcial
+- **WHEN** se cancela o devuelve una entrada reservada en efectivo con saldo aplicado
+- **THEN** se reintegra la parte correspondiente del saldo utilizado
+
+#### Scenario: Pago simulado confirmado
+- **WHEN** se cancela o devuelve una entrada abonada
+- **THEN** se reintegra el importe abonado correspondiente

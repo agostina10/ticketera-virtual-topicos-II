@@ -293,7 +293,7 @@ def decidir_devolucion(devolucion_id, administrador_id, decision, motivo, ahora=
         for compra in compras:
             if compra.precio_unitario is None:
                 raise DevolucionConflictError("La entrada no tiene precio histórico para reintegrar")
-            reintegro += Decimal(str(compra.precio_unitario))
+            reintegro += calcular_importe_reintegrable(session, compra)
             if compra.tipo == "numerada":
                 asiento = session.execute(
                     select(Asiento)
@@ -739,6 +739,8 @@ def consultar_compras_cliente(cliente_id):
                 Compra,
                 OperacionCompra.creada_en,
                 OperacionCompra.total,
+                OperacionCompra.saldo_aplicado,
+                OperacionCompra.medio_pago,
                 Asiento.fila,
                 Asiento.posicion,
                 Zona.nombre,
@@ -752,6 +754,24 @@ def consultar_compras_cliente(cliente_id):
             .outerjoin(Zona, Compra.zona_id == Zona.id)
             .order_by(Compra.id.desc())
         ).all()
+
+        pendientes = {}
+        abonados = {}
+
+        for compra, _, total, saldo, medio, _, _, _ in compras:
+            if compra.precio_unitario is None:
+                abonados[compra.id] = None
+                pendientes[compra.id] = None
+                continue
+
+            abonado = calcular_importe_reintegrable(session, compra)
+            abonados[compra.id] = float(abonado)
+
+            pendientes[compra.id] = (
+                float(Decimal(str(compra.precio_unitario)) - abonado)
+                if compra.activa and medio == "efectivo"
+                else 0.0
+            )
 
         return [
             {
@@ -779,9 +799,19 @@ def consultar_compras_cliente(cliente_id):
                     else None
                 ),
                 "total": float(total) if total is not None else None,
+                "saldo_aplicado": float(saldo_aplicado or 0),
+                "medio_pago": medio_pago,
+                "importe_abonado": abonados[compra.id],
+                "importe_pendiente": pendientes[compra.id],
+                "estado_pago": (
+                    "entrada_no_vigente" if not compra.activa
+                    else "pendiente_boleteria" if medio_pago == "efectivo"
+                    else "confirmado_simulado" if medio_pago
+                    else "no_registrado"
+                ),
                 "devolucion": _devolucion_de_compra(session, compra.id),
             }
-            for compra, fecha_compra, total, fila, posicion, zona_nombre in compras
+            for compra, fecha_compra, total, saldo_aplicado, medio_pago, fila, posicion, zona_nombre in compras
         ]
 
 
@@ -1044,7 +1074,7 @@ def reintegrar_evento_cancelado(evento_id, administrador_id):
                     "Existe una entrada sin precio historico"
                 )
 
-            importe = Decimal(str(compra.precio_unitario))
+            importe = calcular_importe_reintegrable(session, compra)
 
             reintegros[compra.cliente_id] = (
                 reintegros.get(compra.cliente_id, Decimal("0.00"))
@@ -1133,7 +1163,7 @@ def reintegrar_evento_cancelado(evento_id, administrador_id):
             )
             devolucion.reintegro_simulado = sum(
                 (
-                    compras_por_id[linea.compra_id].precio_unitario
+                    calcular_importe_reintegrable(session, compras_por_id[linea.compra_id])
                     for linea in lineas
                 ),
                 Decimal("0.00"),
@@ -1215,3 +1245,55 @@ def aplicar_saldo_compra(session, cliente_id, operacion_id, total):
         )
 
     return importe
+
+
+def calcular_importe_reintegrable(session, compra):
+    from .models import OperacionCompra
+
+    if compra.precio_unitario is None:
+        raise DevolucionConflictError("Entrada sin precio historico")
+
+    precio = Decimal(str(compra.precio_unitario))
+
+    if compra.operacion_id is None:
+        return precio
+
+    operacion = session.get(OperacionCompra, compra.operacion_id)
+
+    if operacion is None:
+        raise DevolucionConflictError("Operacion de compra inexistente")
+
+    if operacion.medio_pago != "efectivo":
+        return precio
+
+    saldo = Decimal(str(operacion.saldo_aplicado or 0))
+
+    if saldo == 0:
+        return Decimal("0.00")
+
+    total = Decimal(str(operacion.total or 0))
+
+    if total <= 0 or saldo > total:
+        raise DevolucionConflictError("Importes de compra inconsistentes")
+
+    entradas = session.scalars(
+        select(Compra)
+        .where(Compra.operacion_id == operacion.id)
+        .order_by(Compra.id)
+    ).all()
+
+    acumulado = Decimal("0.00")
+
+    for entrada in entradas:
+        if entrada.precio_unitario is None:
+            raise DevolucionConflictError("Entrada sin precio historico")
+
+        anterior = acumulado
+        acumulado += Decimal(str(entrada.precio_unitario))
+
+        if entrada.id == compra.id:
+            hasta = (saldo * acumulado / total).quantize(Decimal("0.01"))
+            antes = (saldo * anterior / total).quantize(Decimal("0.01"))
+            return hasta - antes
+
+    raise DevolucionConflictError("Entrada no encontrada en la operacion")

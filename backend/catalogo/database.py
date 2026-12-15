@@ -101,6 +101,12 @@ def actualizar_evento_administrativo(evento_id, cambios, organizador_id=None):
         if organizador_id is not None and evento.organizador_id != organizador_id:
             raise PermissionError("El evento pertenece a otro organizador")
 
+        if evento.estado not in ("borrador", "publicado"):
+            raise ValueError("El estado del evento no permite su edicion")
+
+        if organizador_id is not None and evento.estado != "borrador":
+            raise ValueError("Solo se editan borradores")
+
         for campo, valor in cambios.items():
             setattr(evento, campo, valor)
 

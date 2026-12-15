@@ -339,6 +339,7 @@ def procesar_compra_agrupada(
     validar_publicacion=None,
     usar_saldo=False,
     aplicar_saldo=None,
+    medio_pago="simulado",
 ):
     logger.info(
         "Compra recibida: cliente_id=%s evento_id=%s "
@@ -366,6 +367,7 @@ def procesar_compra_agrupada(
         zona_id,
         cantidad,
         usar_saldo=usar_saldo,
+        medio_pago=medio_pago,
     )
     legacy_hash = None
     if asiento_ids and len(asiento_ids) == 1:
@@ -428,7 +430,7 @@ def procesar_compra_agrupada(
             if operacion_id is None:
                 existente = session.execute(
                     text("""
-                        SELECT id, evento_id, payload_hash, total
+                        SELECT id, evento_id, payload_hash, total, saldo_aplicado, medio_pago
                         FROM operaciones_compra
                         WHERE cliente_id = :cliente_id
                         AND operation_id = :operation_id
@@ -445,7 +447,7 @@ def procesar_compra_agrupada(
                     )
                 if existente["payload_hash"] not in (
                     payload_hash,
-                    legacy_hash if not usar_saldo else payload_hash,
+                    legacy_hash if not usar_saldo and medio_pago == "simulado" else payload_hash,
                 ):
                     raise ValueError(
                         "operation_id ya fue utilizado con datos diferentes"
@@ -477,6 +479,8 @@ def procesar_compra_agrupada(
                     detalles,
                     existente["total"],
                     idempotente=True,
+                    saldo_aplicado=existente["saldo_aplicado"],
+                    medio_pago=existente["medio_pago"],
                 )
                 return "idempotente", resultado
 
@@ -703,15 +707,23 @@ def procesar_compra_agrupada(
                     total,
                 )
 
+            restante = total - saldo_aplicado
+
+            if restante == 0:
+                medio_pago = "saldo" if saldo_aplicado > 0 else "simulado"
+            elif medio_pago == "saldo":
+                raise ValueError("Saldo insuficiente para cubrir la compra")
+
             actualizacion_operacion = session.execute(
                 text("""
                     UPDATE operaciones_compra
-                    SET total = :total, saldo_aplicado = :saldo_aplicado
+                    SET total = :total, saldo_aplicado = :saldo_aplicado, medio_pago = :medio_pago
                     WHERE id = :operacion_id
                 """),
                 {
                     "total": total,
                     "saldo_aplicado": saldo_aplicado,
+                    "medio_pago": medio_pago,
                     "operacion_id": operacion_id,
                 },
             )
@@ -726,6 +738,8 @@ def procesar_compra_agrupada(
                 compras,
                 total,
                 idempotente=False,
+                saldo_aplicado=saldo_aplicado,
+                medio_pago=medio_pago,
             )
     except IntegrityError as error:
         raise ValueError(
@@ -733,7 +747,7 @@ def procesar_compra_agrupada(
         ) from error
 
 
-def _hash_payload_compra(evento_id, asiento_ids, zona_id, cantidad, usar_saldo=False):
+def _hash_payload_compra(evento_id, asiento_ids, zona_id, cantidad, usar_saldo=False, medio_pago="simulado"):
     payload = {
         "evento_id": evento_id,
         "asiento_ids": sorted(asiento_ids) if asiento_ids else None,
@@ -742,6 +756,8 @@ def _hash_payload_compra(evento_id, asiento_ids, zona_id, cantidad, usar_saldo=F
     }
     if usar_saldo:
         payload["usar_saldo"] = True
+    if medio_pago != "simulado":
+        payload["medio_pago"] = medio_pago
     return hashlib.sha256(
         json.dumps(
             payload,
@@ -757,15 +773,43 @@ def _formatear_operacion(
     compras,
     total,
     idempotente,
+    saldo_aplicado=0,
+    medio_pago=None,
 ):
     detalles = [dict(compra) for compra in compras]
+
+    restante = (
+        Decimal(str(total)) - Decimal(str(saldo_aplicado))
+        if total is not None else None
+    )
+
+    datos_pago = {
+        "saldo_aplicado": float(saldo_aplicado),
+        "medio_pago": medio_pago,
+        "importe_restante": float(restante) if restante is not None else None,
+        "importe_pendiente": (
+            float(restante)
+            if medio_pago == "efectivo" and restante is not None
+            else 0
+        ),
+        "estado_pago": (
+            "pendiente_boleteria" if medio_pago == "efectivo"
+            else "confirmado_simulado" if medio_pago
+            else "no_registrado"
+        ),
+    }
+
     if len(detalles) == 1:
         detalles[0]["idempotente"] = idempotente
+        detalles[0]["total"] = float(total) if total is not None else None
+        detalles[0].update(datos_pago)
         return detalles[0]
+
     return {
         "evento_id": evento_id,
         "operation_id": operation_id,
         "compras": detalles,
         "total": float(total) if total is not None else None,
         "idempotente": idempotente,
+        **datos_pago,
     }

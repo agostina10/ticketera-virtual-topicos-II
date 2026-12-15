@@ -101,7 +101,14 @@ def upgrade():
     )
 
 
+    op.add_column(
+        "operaciones_compra",
+        sa.Column("medio_pago", sa.Text(), nullable=True)
+    )
+
+
 def downgrade():
+    op.drop_column("operaciones_compra", "medio_pago")
     op.drop_column("operaciones_compra", "saldo_aplicado")
     op.drop_table("cancelaciones_evento")
     op.drop_index(

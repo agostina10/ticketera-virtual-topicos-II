@@ -299,6 +299,7 @@ def comprar_entrada(
             cantidad,
             usar_saldo=solicitud.usar_saldo,
             aplicar_saldo=aplicar_saldo_compra,
+            medio_pago=solicitud.medio_pago,
             validar_publicacion=lambda: validar_evento_publicado(
                 solicitud.evento_id,
                 credenciales.credentials,

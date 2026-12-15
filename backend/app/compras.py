@@ -1,3 +1,4 @@
+from typing import Literal
 from pydantic import BaseModel, Field, model_validator
 
 
@@ -20,6 +21,7 @@ class SolicitudCompra(_SolicitudCompraBase):
 
 class SolicitudCompraAgrupada(_SolicitudCompraBase):
     usar_saldo: bool = False
+    medio_pago: Literal["credito", "debito", "transferencia", "efectivo", "saldo", "simulado"] = "simulado"
     asiento_ids: list[int] | None = Field(default=None, min_length=1)
     cantidad: int | None = Field(default=None, gt=0)
 

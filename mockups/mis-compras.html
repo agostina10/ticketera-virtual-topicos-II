@@ -40,7 +40,7 @@
     const moneda = valor => new Intl.NumberFormat("es-AR", {
       style: "currency",
       currency: "ARS",
-      maximumFractionDigits: 0
+      maximumFractionDigits: 2
     }).format(valor);
     const escapar = valor => String(valor).replace(/[&<>"']/g, caracter => ({
       "&": "&amp;",
@@ -51,6 +51,67 @@
     })[caracter]);
 
     const mensaje = document.getElementById("mensaje");
+
+    const mediosPago = {
+      credito: "Tarjeta de cr&eacute;dito",
+      debito: "Tarjeta de d&eacute;bito",
+      transferencia: "Transferencia bancaria",
+      efectivo: "Efectivo en boleter&iacute;a",
+      saldo: "Saldo a favor",
+      simulado: "Pago simulado"
+    };
+
+    function importesEntradas(grupo) {
+      const resultado = new Map();
+
+      for (const entrada of grupo.entradas) {
+        resultado.set(entrada.id, {
+          abonado: entrada.importe_abonado ?? 0,
+          pendiente: entrada.importe_pendiente ?? 0
+        });
+      }
+
+      return resultado;
+    }
+
+    function resumenPago(grupo) {
+      const pago = grupo.entradas[0];
+      const vigentes = grupo.entradas.filter(c => c.activa !== false);
+      const importes = importesEntradas(grupo);
+
+      const pendiente = pago.medio_pago === "efectivo"
+        ? vigentes.reduce((suma, c) =>
+            suma + importes.get(c.id).pendiente, 0)
+        : 0;
+
+      const estado = !vigentes.length
+        ? "Sin entradas vigentes"
+        : pendiente > 0
+          ? "Reserva pendiente de pago"
+          : pago.medio_pago
+            ? "Pago confirmado (simulado)"
+            : "Pago hist&oacute;rico";
+
+      return `
+        <hr class="divider">
+        <p class="form-note">Medio de pago:
+          <strong>${mediosPago[pago.medio_pago] || "No registrado"}</strong>
+        </p>
+        <p class="form-note">Estado: <strong>${estado}</strong></p>
+        <p class="form-note">Saldo utilizado originalmente:
+          <strong>${moneda(pago.saldo_aplicado || 0)}</strong>
+        </p>
+        ${pendiente > 0 ? `
+          <div class="summary-row">
+            <strong>Importe pendiente</strong>
+            <strong>${moneda(pendiente)}</strong>
+          </div>
+          <p class="form-note">
+            Record&aacute; presentarte en la boleter&iacute;a al menos 15 minutos antes del inicio del evento para abonar y retirar tus entradas.
+          </p>
+        ` : ""}
+      `;
+    }
     const estadoEntrada = compra => compra.devolucion?.estado || (compra.activa === false ? "devuelta" : "vigente");
     const etiquetaEstado = estado => ({
       vigente: "Vigente", pendiente: "Devolución pendiente", aprobada: "Devuelta",
@@ -71,8 +132,11 @@
         mensaje.textContent = "El motivo de devolución es obligatorio.";
         return;
       }
-      const reintegro = seleccionadas.reduce((suma, compra) => suma + (compra.precio_unitario || 0), 0);
-      if (!confirm(`Vas a solicitar la devolución de ${seleccionadas.length} entrada(s) por ${moneda(reintegro)}. ¿Confirmás?`)) return;
+      const importes = importesEntradas(grupo);
+      const reintegro = seleccionadas.reduce(
+        (suma, compra) => suma + importes.get(compra.id).abonado, 0
+      );
+      if (!confirm(`Vas a solicitar la devolución de ${seleccionadas.length} entrada(s) con un reintegro estimado de ${moneda(reintegro)}. ¿Confirmás?`)) return;
       try {
         const respuesta = await fetch(`${API}/devoluciones`, {
           method: "POST",
@@ -244,6 +308,7 @@
             <p class="form-note">Fecha: ${escapar(fecha)}</p>
             <ul class="confirmation-items">${entradas}</ul>
             <p class="summary-row confirmation-total"><strong>Total</strong><strong>${total === null ? "Importe no disponible" : moneda(total)}</strong></p>
+            ${resumenPago(grupo)}
             <p class="form-note">Operación ${escapar(grupo.operationId)}</p>
             ${boton}
           </article>`;

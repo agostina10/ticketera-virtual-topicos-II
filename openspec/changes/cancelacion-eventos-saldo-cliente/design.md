@@ -1,4 +1,4 @@
-﻿# Design
+# Design
 
 ## Context
 
@@ -58,7 +58,7 @@ Se incorporaran las siguientes tablas:
 - movimientos_saldo: identificador, cliente, tipo de movimiento, importe, concepto, referencia de origen y fecha.
 - cancelaciones_evento: registro persistente de las cancelaciones procesadas.
 
-Se ampliara operaciones_compra para registrar el saldo aplicado.
+Se ampliara operaciones_compra para registrar el saldo aplicado y el medio de pago.
 
 Los importes se almacenaran utilizando Numeric y se procesaran mediante Decimal.
 
@@ -66,9 +66,9 @@ Se incorporaran restricciones para evitar saldos negativos y movimientos duplica
 
 ### 4. Reintegros
 
-Cuando se apruebe una devolucion, se acreditara el 100% del precio historico de las entradas devueltas.
+Cuando se apruebe una devolucion, se acreditara el 100% del importe abonado por las entradas devueltas.
 
-Cuando se cancele un evento, se acreditara el importe de todas sus entradas activas.
+Cuando se cancele un evento, se acreditara el importe abonado por todas sus entradas activas.
 
 Las entradas previamente devueltas no generaran nuevos reintegros.
 
@@ -152,6 +152,28 @@ Se realizara un respaldo de PostgreSQL antes de aplicar cambios.
 Las migraciones se verificaran primero en las bases de prueba.
 
 No se acreditaran devoluciones historicas automaticamente sin definir previamente su tratamiento.
+
+### 11. Medios de pago simulados
+
+Se permitira utilizar saldo a favor, credito, debito, transferencia y efectivo en boleteria.
+
+Cuando el saldo cubra el total no se requerira otro medio de pago.
+
+Los datos ficticios ingresados para pagos electronicos no se enviaran al servidor ni se almacenaran.
+
+Los pagos electronicos seran simulados y se consideraran confirmados.
+
+El efectivo quedara pendiente de pago en boleteria.
+
+El cliente debera presentarse al menos 15 minutos antes del evento.
+
+En reservas en efectivo con saldo aplicado, los reintegros se calcularan proporcionalmente sobre el saldo consumido, con redondeo a centavos.
+
+Los importes pendientes de pago no generaran acreditaciones.
+
+No se implementara el cobro real en boleteria.
+
+Las operaciones anteriores conservaran sus datos historicos.
 
 ## Risks / Trade-offs
 

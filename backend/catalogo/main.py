@@ -129,7 +129,10 @@ def actualizar_evento_administrativo_endpoint(
     if "fecha" in cambios:
         cambios["fecha"] = cambios["fecha"].isoformat()
 
-    evento = actualizar_evento_administrativo(evento_id, cambios)
+    try:
+        evento = actualizar_evento_administrativo(evento_id, cambios)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
     if evento is None:
         raise HTTPException(status_code=404, detail="Evento no encontrado")
     return evento
@@ -426,6 +429,8 @@ def editar_evento(
             cambios,
             organizador_id=propietario,
         )
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
     except PermissionError as error:
         logger.warning(
             "Edición no autorizada: evento_id=%s motivo=%s",
