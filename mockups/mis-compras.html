@@ -20,6 +20,16 @@
     <p class="eyebrow">Tu actividad</p>
     <h1>Mis compras</h1>
     <p id="mensaje" class="form-note" role="status" aria-live="polite"></p>
+    <section id="panel-saldo" class="card panel" style="margin-top:22px" hidden>
+      <p class="eyebrow">Mi saldo</p>
+      <h2 id="saldo-disponible">Consultando saldo...</h2>
+      <p class="form-note">Utiliza tu saldo a favor en futuras compras.</p>
+      <p id="aviso-reintegro" class="form-note" role="status"></p>
+      <details>
+        <summary>Historial de movimientos</summary>
+        <ul id="movimientos-saldo" class="confirmation-items"></ul>
+      </details>
+    </section>
     <div id="compras" class="event-grid" style="margin-top:22px" aria-live="polite"></div>
   </main>
   <footer class="footer"><div class="container footer-row"><span>Ticketera · compras</span><a href="index.html">Explorar eventos</a></div></footer>
@@ -84,7 +94,75 @@
       }
     }
 
+    async function cargarSaldo() {
+      if (!token) return;
+
+      const panel = document.getElementById("panel-saldo");
+      const saldo = document.getElementById("saldo-disponible");
+      const aviso = document.getElementById("aviso-reintegro");
+      const historial = document.getElementById("movimientos-saldo");
+
+      panel.hidden = false;
+      historial.replaceChildren();
+      aviso.textContent = "";
+
+      const formatoSaldo = valor => new Intl.NumberFormat("es-AR", {
+        style: "currency",
+        currency: "ARS",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      }).format(valor);
+
+      try {
+        const respuesta = await fetch(`${API}/saldo/mio`, {
+          headers: {Authorization: `Bearer ${token}`}
+        });
+
+        if (!respuesta.ok) throw Error("No fue posible consultar el saldo.");
+
+        const datos = await respuesta.json();
+        saldo.textContent = formatoSaldo(datos.saldo);
+
+        const movimientos = datos.movimientos || [];
+        const reintegros = movimientos.filter(
+          movimiento => movimiento.tipo === "acreditacion"
+        );
+
+        if (reintegros.length) {
+          aviso.textContent = "Tenes reintegros acreditados. Consulta el historial de movimientos.";
+        }
+
+        if (!movimientos.length) {
+          const item = document.createElement("li");
+          item.textContent = "Todavia no tenes movimientos.";
+          historial.appendChild(item);
+        }
+
+        for (const movimiento of movimientos) {
+          const item = document.createElement("li");
+          item.className = "summary-row";
+
+          const descripcion = document.createElement("span");
+          descripcion.textContent =
+            movimiento.concepto + " - " +
+            new Date(movimiento.fecha).toLocaleString("es-AR");
+
+          const importe = document.createElement("strong");
+          importe.textContent =
+            (movimiento.tipo === "acreditacion" ? "+ " : "- ") +
+            formatoSaldo(movimiento.importe);
+
+          item.append(descripcion, importe);
+          historial.appendChild(item);
+        }
+      } catch {
+        saldo.textContent = "Saldo no disponible";
+        aviso.textContent = "No fue posible consultar tus movimientos.";
+      }
+    }
+
     async function cargar() {
+      await cargarSaldo();
       if (!token) {
         contenedor.innerHTML = '<p class="form-note">Iniciá sesión para consultar tus compras.</p>';
         return;

@@ -1,21 +1,35 @@
 ## Why
 
-Mejorar la busqueda de eventos del catalogo y facilitar el restablecimiento de los filtros existentes.
+Mejorar la búsqueda de eventos del catálogo, facilitar el uso
+de los filtros y mostrar los eventos según la cantidad de
+entradas disponibles.
 
 ## What Changes
 
+- Establecer la ciudad como campo obligatorio para realizar
+  una búsqueda.
+- Mostrar todos los eventos al ingresar al catálogo.
+- Permitir combinar los filtros de búsqueda existentes.
 - Incorporar una casilla de disponibilidad desmarcada por defecto.
-- Mostrar solamente eventos con entradas disponibles cuando se marque la casilla.
-- Mostrar tambien los eventos agotados cuando la casilla este desmarcada.
-- Incorporar un boton Limpiar filtros que restablezca todos los campos.
-- Actualizar el contador segun los resultados filtrados.
-- Mantener los filtros actuales, colores, tipografias y estetica.
+- Mostrar solamente los eventos con entradas disponibles
+  cuando se marque la casilla.
+- Mostrar también los eventos agotados cuando la casilla
+  esté desmarcada.
+- Ordenar los eventos de mayor a menor cantidad de entradas
+  disponibles.
+- Mostrar los eventos agotados al final del catálogo.
+- Incorporar un botón Limpiar filtros que restablezca
+  todos los campos.
+- Actualizar el contador según los resultados de la búsqueda.
+- Mantener los colores, las tipografías y el diseño actual.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `busqueda-avanzada-catalogo`: filtrado por disponibilidad y restablecimiento de filtros.
+- `busqueda-avanzada-catalogo`: búsqueda con ciudad obligatoria,
+  filtro de disponibilidad, ordenamiento de eventos y
+  limpieza de filtros.
 
 ### Modified Capabilities
 
@@ -23,7 +37,8 @@ Ninguna.
 
 ## Impact
 
-- Frontend: mockups/index.html y, si es necesario, mockups/styles.css.
-- Sin cambios en las API ni en PostgreSQL.
-- Sin cambios en las recomendaciones.
+- Frontend: mockups/index.html , si es necesario,
+  mockups/styles.css.
+- No se realizan cambios en las API ni en PostgreSQL.
+- Los cambios en las recomendaciones se documentan por separado.
 - No se incorporan filtros por precio, horario ni eventos gratuitos.

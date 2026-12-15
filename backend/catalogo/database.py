@@ -315,3 +315,45 @@ def finalizar_eliminacion(evento_id, estado, restaurar=False):
         if e is None or e.estado != estado: return
         if restaurar: e.estado = estado.removeprefix("eliminando_")
         else: session.delete(e)
+
+
+def preparar_cancelacion(evento_id):
+    with SessionLocal.begin() as session:
+        e = session.execute(
+            select(Evento).where(
+                Evento.id == evento_id
+            ).with_for_update()
+        ).scalar_one_or_none()
+
+        if e is None:
+            return None
+
+        if e.estado in ("cancelando", "cancelado"):
+            return e.estado
+
+        if e.estado not in ("borrador", "publicado"):
+            raise ValueError("Estado no valido para cancelar")
+
+        e.estado = "cancelando"
+        return e.estado
+
+
+def finalizar_cancelacion(evento_id):
+    with SessionLocal.begin() as session:
+        e = session.execute(
+            select(Evento).where(
+                Evento.id == evento_id
+            ).with_for_update()
+        ).scalar_one_or_none()
+
+        if e is None:
+            raise LookupError("Evento no encontrado")
+
+        if e.estado == "cancelado":
+            return e.estado
+
+        if e.estado != "cancelando":
+            raise ValueError("Estado no valido para finalizar cancelacion")
+
+        e.estado = "cancelado"
+        return e.estado

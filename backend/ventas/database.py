@@ -126,6 +126,37 @@ def solicitar_devolucion(
 
     try:
         with SessionLocal.begin() as session:
+            evento_ids = session.scalars(
+                select(Compra.evento_id)
+                .where(
+                    Compra.id.in_(compra_ids),
+                    Compra.cliente_id == cliente_id,
+                )
+                .distinct()
+            ).all()
+
+            if len(evento_ids) != 1:
+                raise LookupError("Entradas invalidas para devolucion")
+
+            session.execute(
+                text("SELECT pg_advisory_xact_lock(74103, :evento_id)"),
+                {"evento_id": evento_ids[0]},
+            )
+
+            cancelacion = session.execute(
+                text("""
+                    SELECT estado
+                    FROM cancelaciones_evento
+                    WHERE evento_id = :evento_id
+                """),
+                {"evento_id": evento_ids[0]},
+            ).scalar_one_or_none()
+            
+            if cancelacion is not None:
+                raise DevolucionConflictError(
+                    "El evento esta en proceso de cancelacion o cancelado"
+                )
+
             existente = session.execute(
                 select(Devolucion)
                 .where(
@@ -191,6 +222,40 @@ def solicitar_devolucion(
 def decidir_devolucion(devolucion_id, administrador_id, decision, motivo, ahora=None):
     ahora = _a_utc(ahora or datetime.now(timezone.utc))
     with SessionLocal.begin() as session:
+        evento_ids = session.scalars(
+            select(Compra.evento_id)
+            .join(
+                DevolucionCompra,
+                DevolucionCompra.compra_id == Compra.id,
+            )
+            .where(
+                DevolucionCompra.devolucion_id == devolucion_id
+            )
+            .distinct()
+        ).all()
+
+        if len(evento_ids) != 1:
+            raise LookupError("Solicitud de devolucion invalida")
+
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(74103, :evento_id)"),
+            {"evento_id": evento_ids[0]},
+        )
+
+        cancelacion = session.execute(
+            text("""
+                SELECT estado
+                FROM cancelaciones_evento
+                WHERE evento_id = :evento_id
+            """),
+            {"evento_id": evento_ids[0]},
+        ).scalar_one_or_none()
+        
+        if cancelacion is not None:
+            raise DevolucionConflictError(
+                "El evento esta en proceso de cancelacion o cancelado"
+            )
+
         devolucion = session.execute(
             select(Devolucion)
             .where(Devolucion.id == devolucion_id)
@@ -250,6 +315,16 @@ def decidir_devolucion(devolucion_id, administrador_id, decision, motivo, ahora=
             compra.activa = False
 
         devolucion.reintegro_simulado = reintegro
+
+        if reintegro > 0:
+            registrar_movimiento_saldo(
+                session,
+                devolucion.cliente_id,
+                "acreditacion",
+                reintegro,
+                f"Reintegro por devolucion {devolucion.id}",
+                f"devolucion:{devolucion.id}",
+            )
         for linea in lineas:
             linea.estado = "aprobada"
         return _serializar_devolucion(devolucion, [compra.id for compra in compras])
@@ -745,3 +820,398 @@ def eliminar_inventario_sin_compras(evento_id):
         session.execute(delete(Asiento).where(Asiento.evento_id == evento_id))
         session.execute(delete(Zona).where(Zona.evento_id == evento_id))
         return True
+
+
+def bloquear_saldo_cliente(session, cliente_id):
+    ahora = datetime.now(timezone.utc)
+
+    session.execute(
+        text("""
+            INSERT INTO saldos_clientes
+                (cliente_id, saldo, actualizado_en)
+            VALUES (:cliente_id, 0, :ahora)
+            ON CONFLICT (cliente_id) DO NOTHING
+        """),
+        {"cliente_id": cliente_id, "ahora": ahora},
+    )
+
+    return session.execute(
+        text("""
+            SELECT saldo FROM saldos_clientes
+            WHERE cliente_id = :cliente_id
+            FOR UPDATE
+        """),
+        {"cliente_id": cliente_id},
+    ).scalar_one()
+
+
+def registrar_movimiento_saldo(
+    session, cliente_id, tipo, importe, concepto, referencia
+):
+    importe = Decimal(str(importe))
+
+    if not importe.is_finite() or importe <= 0:
+        raise ValueError("Importe invalido")
+
+    if importe != importe.quantize(Decimal("0.01")):
+        raise ValueError("Importe con precision invalida")
+
+    if tipo not in ("acreditacion", "consumo"):
+        raise ValueError("Tipo de movimiento invalido")
+
+    saldo = bloquear_saldo_cliente(session, cliente_id)
+
+    existente = session.execute(
+        text("""
+            SELECT tipo, importe, concepto
+            FROM movimientos_saldo
+            WHERE cliente_id = :cliente_id
+              AND referencia = :referencia
+        """),
+        {
+            "cliente_id": cliente_id,
+            "referencia": referencia,
+        },
+    ).mappings().one_or_none()
+
+    if existente is not None:
+        if (
+            existente["tipo"] != tipo
+            or existente["importe"] != importe
+            or existente["concepto"] != concepto
+        ):
+            raise ValueError("Referencia de movimiento incompatible")
+        return saldo
+
+    nuevo_saldo = (
+        saldo + importe
+        if tipo == "acreditacion"
+        else saldo - importe
+    )
+
+    if nuevo_saldo < 0:
+        raise ValueError("Saldo insuficiente")
+
+    ahora = datetime.now(timezone.utc)
+
+    session.execute(
+        text("""
+            UPDATE saldos_clientes
+            SET saldo = :saldo, actualizado_en = :ahora
+            WHERE cliente_id = :cliente_id
+        """),
+        {
+            "saldo": nuevo_saldo,
+            "ahora": ahora,
+            "cliente_id": cliente_id,
+        },
+    )
+
+    session.execute(
+        text("""
+            INSERT INTO movimientos_saldo
+                (cliente_id, tipo, importe, concepto, referencia, fecha)
+            VALUES
+                (:cliente_id, :tipo, :importe, :concepto, :referencia, :fecha)
+        """),
+        {
+            "cliente_id": cliente_id,
+            "tipo": tipo,
+            "importe": importe,
+            "concepto": concepto,
+            "referencia": referencia,
+            "fecha": ahora,
+        },
+    )
+
+    return nuevo_saldo
+
+
+def consultar_saldo_cliente(cliente_id):
+    with SessionLocal() as session:
+        saldo = session.execute(
+            text("""
+                SELECT saldo
+                FROM saldos_clientes
+                WHERE cliente_id = :cliente_id
+            """),
+            {"cliente_id": cliente_id},
+        ).scalar_one_or_none()
+
+        movimientos = session.execute(
+            text("""
+                SELECT id, tipo, importe, concepto, fecha
+                FROM movimientos_saldo
+                WHERE cliente_id = :cliente_id
+                ORDER BY fecha DESC, id DESC
+            """),
+            {"cliente_id": cliente_id},
+        ).mappings().all()
+
+        return {
+            "cliente_id": cliente_id,
+            "saldo": float(
+                saldo if saldo is not None else Decimal("0.00")
+            ),
+            "moneda": "ARS",
+            "movimientos": [
+                {
+                    "id": movimiento["id"],
+                    "tipo": movimiento["tipo"],
+                    "importe": float(movimiento["importe"]),
+                    "concepto": movimiento["concepto"],
+                    "fecha": movimiento["fecha"].isoformat(),
+                }
+                for movimiento in movimientos
+            ],
+        }
+
+
+def registrar_cancelacion_pendiente(evento_id, administrador_id):
+    with SessionLocal.begin() as session:
+        for bloqueo in (74103, 74104):
+            session.execute(
+                text("SELECT pg_advisory_xact_lock(:bloqueo, :evento_id)"),
+                {"bloqueo": bloqueo, "evento_id": evento_id},
+            )
+
+        session.execute(
+            text("""
+                INSERT INTO cancelaciones_evento (
+                    evento_id, administrador_id, fecha,
+                    estado, total_reintegrado, entradas_reintegradas
+                )
+                VALUES (
+                    :evento_id, :administrador_id, CURRENT_TIMESTAMP,
+                    'pendiente', 0, 0
+                )
+                ON CONFLICT (evento_id) DO NOTHING
+            """),
+            {
+                "evento_id": evento_id,
+                "administrador_id": administrador_id,
+            },
+        )
+
+
+def reintegrar_evento_cancelado(evento_id, administrador_id):
+    registrar_cancelacion_pendiente(evento_id, administrador_id)
+    ahora = datetime.now(timezone.utc)
+
+    with SessionLocal.begin() as session:
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(74103, :evento_id)"),
+            {"evento_id": evento_id},
+        )
+
+        session.execute(
+            text("SELECT pg_advisory_xact_lock(74104, :evento_id)"),
+            {"evento_id": evento_id},
+        )
+
+        existente = session.execute(
+            text("""
+                SELECT estado, total_reintegrado, entradas_reintegradas
+                FROM cancelaciones_evento
+                WHERE evento_id = :evento_id
+            """),
+            {"evento_id": evento_id},
+        ).mappings().one_or_none()
+
+        if existente is not None and existente["estado"] == "completada":
+            return {
+                "evento_id": evento_id,
+                "total_reintegrado": float(existente["total_reintegrado"]),
+                "entradas_reintegradas": existente["entradas_reintegradas"],
+                "idempotente": True,
+            }
+
+        compras = session.scalars(
+            select(Compra)
+            .where(
+                Compra.evento_id == evento_id,
+                Compra.activa.is_(True),
+            )
+            .order_by(Compra.id)
+            .with_for_update()
+        ).all()
+
+        reintegros = {}
+
+        for compra in compras:
+            if compra.precio_unitario is None:
+                raise DevolucionConflictError(
+                    "Existe una entrada sin precio historico"
+                )
+
+            importe = Decimal(str(compra.precio_unitario))
+
+            reintegros[compra.cliente_id] = (
+                reintegros.get(compra.cliente_id, Decimal("0.00"))
+                + importe
+            )
+
+        for cliente_id in sorted(reintegros):
+            importe = reintegros[cliente_id]
+
+            if importe > 0:
+                registrar_movimiento_saldo(
+                    session,
+                    cliente_id,
+                    "acreditacion",
+                    importe,
+                    f"Reintegro por cancelacion del evento {evento_id}",
+                    f"cancelacion:{evento_id}",
+                )
+
+        for compra in compras:
+            if compra.tipo == "numerada":
+                asiento = session.execute(
+                    select(Asiento)
+                    .where(Asiento.id == compra.asiento_id)
+                    .with_for_update()
+                ).scalar_one_or_none()
+
+                if asiento is None or asiento.estado != "vendido":
+                    raise DevolucionConflictError(
+                        "No se puede restaurar el asiento"
+                    )
+
+                asiento.estado = "disponible"
+
+            else:
+                zona = session.execute(
+                    select(Zona)
+                    .where(Zona.id == compra.zona_id)
+                    .with_for_update()
+                ).scalar_one_or_none()
+
+                if zona is None or zona.disponible >= zona.disponibilidad_total:
+                    raise DevolucionConflictError(
+                        "No se puede restaurar el cupo"
+                    )
+
+                zona.disponible += 1
+
+            compra.activa = False
+
+        pendientes = session.scalars(
+            select(Devolucion)
+            .join(
+                DevolucionCompra,
+                DevolucionCompra.devolucion_id == Devolucion.id,
+            )
+            .join(
+                Compra,
+                Compra.id == DevolucionCompra.compra_id,
+            )
+            .where(
+                Compra.evento_id == evento_id,
+                Devolucion.estado == "pendiente",
+            )
+        ).unique().all()
+
+        compras_por_id = {compra.id: compra for compra in compras}
+
+        for devolucion in pendientes:
+            lineas = session.scalars(
+                select(DevolucionCompra).where(
+                    DevolucionCompra.devolucion_id == devolucion.id
+                )
+            ).all()
+
+            if any(linea.compra_id not in compras_por_id for linea in lineas):
+                raise DevolucionConflictError(
+                    "Solicitud pendiente con entradas inconsistentes"
+                )
+
+            devolucion.estado = "aprobada"
+            devolucion.administrador_id = administrador_id
+            devolucion.decidida_en = ahora
+            devolucion.motivo_decision = (
+                "Reintegro realizado por cancelacion del evento"
+            )
+            devolucion.reintegro_simulado = sum(
+                (
+                    compras_por_id[linea.compra_id].precio_unitario
+                    for linea in lineas
+                ),
+                Decimal("0.00"),
+            )
+
+            for linea in lineas:
+                linea.estado = "aprobada"
+
+        session.execute(
+            text("""
+                UPDATE configuraciones_cola_evento
+                SET habilitada = FALSE
+                WHERE evento_id = :evento_id
+            """),
+            {"evento_id": evento_id},
+        )
+
+        session.execute(
+            text("""
+                UPDATE solicitudes_cola_evento
+                SET estado = 'cancelado',
+                    finalizada_en = :ahora
+                WHERE evento_id = :evento_id
+                  AND estado IN (
+                      'esperando', 'habilitado', 'comprando'
+                  )
+            """),
+            {"evento_id": evento_id, "ahora": ahora},
+        )
+
+        total = sum(reintegros.values(), Decimal("0.00"))
+
+        session.execute(
+            text("""
+                UPDATE cancelaciones_evento
+                SET estado = 'completada',
+                    administrador_id = :administrador_id,
+                    fecha = :fecha,
+                    total_reintegrado = :total,
+                    entradas_reintegradas = :cantidad
+                WHERE evento_id = :evento_id
+                  AND estado = 'pendiente'
+            """),
+            {
+                "evento_id": evento_id,
+                "administrador_id": administrador_id,
+                "fecha": ahora,
+                "total": total,
+                "cantidad": len(compras),
+            },
+        )
+
+        return {
+            "evento_id": evento_id,
+            "total_reintegrado": float(total),
+            "entradas_reintegradas": len(compras),
+            "idempotente": False,
+        }
+
+
+
+def aplicar_saldo_compra(session, cliente_id, operacion_id, total):
+    total = Decimal(str(total))
+
+    if not total.is_finite() or total < 0:
+        raise ValueError("Total de compra invalido")
+
+    saldo = bloquear_saldo_cliente(session, cliente_id)
+    importe = min(saldo, total)
+
+    if importe > 0:
+        registrar_movimiento_saldo(
+            session,
+            cliente_id,
+            "consumo",
+            importe,
+            f"Saldo utilizado en compra {operacion_id}",
+            f"compra:{operacion_id}",
+        )
+
+    return importe

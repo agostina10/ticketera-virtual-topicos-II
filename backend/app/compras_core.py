@@ -336,6 +336,9 @@ def procesar_compra_agrupada(
     asiento_ids=None,
     zona_id=None,
     cantidad=None,
+    validar_publicacion=None,
+    usar_saldo=False,
+    aplicar_saldo=None,
 ):
     logger.info(
         "Compra recibida: cliente_id=%s evento_id=%s "
@@ -362,6 +365,7 @@ def procesar_compra_agrupada(
         asiento_ids,
         zona_id,
         cantidad,
+        usar_saldo=usar_saldo,
     )
     legacy_hash = None
     if asiento_ids and len(asiento_ids) == 1:
@@ -381,6 +385,19 @@ def procesar_compra_agrupada(
         with session_factory.begin() as session:
             if session.get_bind().dialect.name == "postgresql":
                 session.execute(text("SELECT pg_advisory_xact_lock(74103, :evento_id)"), {"evento_id": evento_id})
+                if validar_publicacion is not None:
+                    validar_publicacion()
+                cancelado = session.execute(
+                    text("""
+                        SELECT evento_id
+                        FROM cancelaciones_evento
+                        WHERE evento_id = :evento_id
+                    """),
+                    {"evento_id": evento_id},
+                ).scalar_one_or_none()
+
+                if cancelado is not None:
+                    raise ValueError("El evento fue cancelado")
             operacion_id = session.execute(
                 text("""
                     INSERT INTO operaciones_compra (
@@ -428,7 +445,7 @@ def procesar_compra_agrupada(
                     )
                 if existente["payload_hash"] not in (
                     payload_hash,
-                    legacy_hash,
+                    legacy_hash if not usar_saldo else payload_hash,
                 ):
                     raise ValueError(
                         "operation_id ya fue utilizado con datos diferentes"
@@ -673,14 +690,28 @@ def procesar_compra_agrupada(
                     })
                 total = Decimal(str(precio)) * cantidad
 
+            saldo_aplicado = Decimal("0.00")
+
+            if usar_saldo:
+                if aplicar_saldo is None:
+                    raise ValueError("El servicio de saldo no esta disponible")
+
+                saldo_aplicado = aplicar_saldo(
+                    session,
+                    cliente_id,
+                    operacion_id,
+                    total,
+                )
+
             actualizacion_operacion = session.execute(
                 text("""
                     UPDATE operaciones_compra
-                    SET total = :total
+                    SET total = :total, saldo_aplicado = :saldo_aplicado
                     WHERE id = :operacion_id
                 """),
                 {
                     "total": total,
+                    "saldo_aplicado": saldo_aplicado,
                     "operacion_id": operacion_id,
                 },
             )
@@ -702,13 +733,15 @@ def procesar_compra_agrupada(
         ) from error
 
 
-def _hash_payload_compra(evento_id, asiento_ids, zona_id, cantidad):
+def _hash_payload_compra(evento_id, asiento_ids, zona_id, cantidad, usar_saldo=False):
     payload = {
         "evento_id": evento_id,
         "asiento_ids": sorted(asiento_ids) if asiento_ids else None,
         "zona_id": zona_id,
         "cantidad": cantidad if zona_id is not None else None,
     }
+    if usar_saldo:
+        payload["usar_saldo"] = True
     return hashlib.sha256(
         json.dumps(
             payload,

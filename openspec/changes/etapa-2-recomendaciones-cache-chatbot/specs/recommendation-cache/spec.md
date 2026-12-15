@@ -12,7 +12,7 @@ El Gateway MUST usar claves versionadas y normalizadas para el catálogo utiliza
 #### Scenario: Misma recomendación
 - **GIVEN** el mismo cliente solicita el mismo límite normalizado
 - **WHEN** el resultado sigue dentro del TTL y no fue invalidado
-- **THEN** devuelve el resultado almacenado como cache hit
+- - **THEN** devuelve el resultado almacenado como cache hit, después de verificar las compras activas, la fecha del evento y la disponibilidad de entradas
 
 #### Scenario: Cliente diferente o clave ausente
 - **GIVEN** no existe una clave válida o solicita otro cliente
@@ -35,7 +35,10 @@ La caché MUST usar TTL mediante reloj monotónico, capacidad máxima e invalida
 #### Scenario: Revalidación tras devolución aprobada
 - **GIVEN** existe una recomendación cacheada y el historial vigente contiene una compra devuelta con `activa=false`
 - **WHEN** el Gateway revalida la entrada con disponibilidad vigente
-- **THEN** conserva o devuelve elegible el evento si no quedan compras activas para ese evento
+- **THEN** el evento puede volver a recomendarse si no quedan compras activas para ese evento y cumple con los demás requisitos de recomendación.
+#### Scenario: Invalidación por devolución aprobada
+- **WHEN** se aprueba una devolución mediante el Gateway
+- **THEN** se invalida la caché de recomendaciones del cliente.
 
 #### Scenario: Capacidad máxima
 - **GIVEN** la caché alcanzó su máximo configurado de entradas

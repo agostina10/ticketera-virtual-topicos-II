@@ -156,17 +156,27 @@ def rankear_recomendaciones(
     if ahora.tzinfo is None:
         ahora = ahora.replace(tzinfo=timezone.utc)
     else:
-        ahora = ahora.astimezone(timezone.utc)
+        ahora = ahora.astimezone(timezone.utc) 
 
     preferencias = inferir_preferencias(compras, eventos_publicados)
-    eventos_comprados = eventos_con_compras_activas(compras)
-    candidatas: list[tuple[int, datetime, int, dict[str, Any], str]] = []
 
+    if not preferencias.categorias:
+        return []
+
+    eventos_comprados = eventos_con_compras_activas(compras)
+    candidatas: list[tuple[int, datetime, int, dict[str, Any], str]] = [] 
     for evento in eventos_publicados:
         if not isinstance(evento, dict):
             continue
+
+        categoria = normalizar_texto(evento.get("categoria"))
+
+        if categoria not in preferencias.categorias:
+            continue
+
         if not es_elegible(evento, eventos_comprados, disponibilidad, ahora):
             continue
+
         fecha = _fecha_evento(evento["fecha"])
         puntaje, motivo = _motivo(evento, preferencias)
         evento_recomendado = dict(evento)

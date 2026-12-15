@@ -2,33 +2,104 @@
 
 ## Why
 
-La Etapa II debe incorporar recomendaciones personalizadas y una estrategia de caché sin alterar el Core de la Etapa I. El historial de compras, el catálogo publicado y la disponibilidad ya existentes permiten mejorar el descubrimiento de eventos y los tiempos de respuesta sin introducir infraestructura adicional.
+Incorporar un sistema de recomendaciones personalizadas
+y una caché en memoria para mejorar la búsqueda de
+eventos y los tiempos de respuesta del sistema, sin
+modificar las funcionalidades de la Etapa I.
 
 ## What Changes
 
-- Implementar el motor de recomendaciones dentro del API Gateway, reutilizando HTTP hacia Catálogo y Ventas y sin acceso directo a sus bases PostgreSQL.
-- Generar recomendaciones para clientes autenticados a partir de sus compras activas: categorías, ciudades y características observables de los eventos con entradas vigentes, conservando el historial completo de Ventas.
-- Excluir eventos con al menos una compra activa del cliente, no publicados, agotados, eliminados o vencidos; una devolución total aprobada vuelve elegible el evento y una devolución parcial, pendiente o rechazada conserva la exclusión.
-- Revalidar disponibilidad contra Ventas cada vez que se recomponga un resultado, sin convertir la caché en una fuente de verdad para compras.
-- Incorporar una sección frontend «Recomendados para vos» con las tarjetas y enlaces existentes, sin agregar una pantalla ni un formulario manual de preferencias.
-- Incorporar una caché local en memoria, acotada y protegida para concurrencia, construida con la biblioteca estándar de Python.
-- Definir claves, capacidad, TTL, invalidación y degradación segura para el catálogo usado por el recomendador y para resultados personalizados.
-- Invalidar resultados pertinentes tras compras confirmadas que pasan por Gateway y ante cambios de eventos realizados por Gateway; conservar TTL y revalidación como protección ante cambios originados fuera de ese proceso.
-- Registrar de forma segura hit, miss, vencimiento y duración de cálculo.
+- Implementar el sistema de recomendaciones dentro
+  del API Gateway.
+
+- Consultar Catálogo y Ventas mediante HTTP, sin
+  acceder directamente a sus bases de datos.
+
+- Obtener las preferencias del cliente a partir
+  de su historial de compras activas.
+
+- Tener en cuenta las categorías y ciudades de los
+  eventos comprados anteriormente.
+
+- Recomendar solamente eventos de las categorías
+  que el cliente compró anteriormente.
+
+- No generar recomendaciones para clientes que
+  no tengan compras activas que permitan conocer
+  sus preferencias.
+
+- No recomendar eventos agotados, eliminados,
+  no publicados o cuya fecha ya pasó.
+
+- No recomendar eventos que el cliente ya compró
+  y conserva con entradas activas.
+
+- Permitir que un evento vuelva a actualizarse 
+  después de una devolución total aprobada,
+  siempre que cumpla con los demás requisitos.
+
+- Verificar la disponibilidad de entradas antes
+  de mostrar las recomendaciones.
+
+- Mostrar la sección Recomendados para vos
+  solamente cuando existan recomendaciones.
+
+- Mantener las tarjetas, los enlaces y la estética
+  actual del catálogo.
+
+- Implementar una caché en memoria utilizando Python.
+
+- Establecer una duración de 120 segundos para
+  la caché del catálogo y de 60 segundos para
+  la caché de recomendaciones.
+
+- Establecer una capacidad máxima de almacenamiento
+  y controlar el acceso concurrente a la caché.
+
+- Invalidar la caché del cliente después de una
+  compra confirmada o una devolución aprobada.
+
+- Invalidar la caché del catálogo y las recomendaciones
+  cuando se publica, modifica o elimina un evento
+  mediante el Gateway.
+
+- Registrar los accesos, vencimientos y tiempos
+  de cálculo de la caché.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `event-recommendations`: recomendaciones personalizadas desde historial de compras, catálogo publicado y disponibilidad vigente.
-- `recommendation-cache`: caché local en memoria con TTL, capacidad acotada, invalidación y degradación segura.
+- `event-recommendations`: recomendaciones
+  personalizadas según el historial de compras
+  y la disponibilidad de entradas.
+
+- `recommendation-cache`: caché en memoria con
+  tiempo de duración, capacidad máxima e invalidación.
 
 ### Modified Capabilities
 
-- `api-gateway`: ruta autenticada de recomendaciones, composición con servicios propietarios e invalidación posterior a compras o cambios de eventos canalizados por Gateway.
+- `api-gateway`: incorporar la consulta de
+  recomendaciones para clientes autenticados
+  y la invalidación de la caché.
 
 ## Impact
 
-**Requerimientos del profesor cubiertos:** RF08 exige recomendaciones personalizadas según historial y preferencias del cliente; RT04 exige definir qué se cachea, dónde, su TTL y su invalidación. En esta etapa las preferencias se infieren automáticamente del historial, por decisión técnica aprobada, sin persistencia ni formulario adicional.
+Se contemplan los siguientes requisitos:
 
-El Gateway, Catálogo, Ventas, PostgreSQL, HTTPX, FastAPI, HTML/CSS/JavaScript y pytest ya disponibles son suficientes; no se agregan dependencias, servicios, migraciones ni bases de datos. El chatbot y Ollama quedan fuera de esta change para una mejora futura: podrá reutilizar el motor de recomendaciones y consultar criterios de categoría, ciudad, fecha, horario, público destinatario y presupuesto. Se preservan los contratos, datos, concurrencia e idempotencia de la Etapa I.
+- recomendaciones personalizadas según
+  el historial y las preferencias del cliente.
+
+- definir qué información se guarda en caché,
+  dónde se almacena, cuánto tiempo permanece
+  y cuándo se invalida.
+
+Se utilizan los microservicios y las bases de datos
+existentes, sin necesidad de crear nuevas tablas,
+migraciones o servicios para esta funcionalidad.
+
+Se mantienen las funcionalidades de la Etapa I,
+incluyendo la concurrencia y la idempotencia
+en las compras.
+
+El chatbot se documenta en otro change de OpenSpec.

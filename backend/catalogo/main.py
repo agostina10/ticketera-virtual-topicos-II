@@ -19,6 +19,8 @@ from app.eventos import ActualizarEvento, CrearEvento
 from app.http_logging import install_http_request_logging
 
 from .database import (
+    preparar_cancelacion,
+    finalizar_cancelacion,
     consultar_evento_publicado,
     consultar_eventos_publicados,
     consultar_publicacion_evento,
@@ -463,19 +465,19 @@ def autorizar_eliminacion(evento_id: int = Path(gt=0), usuario=Depends(requerir_
 @app.delete("/eventos/{evento_id}", include_in_schema=False)
 def eliminar_evento(
     evento_id: int = Path(gt=0),
-    usuario=Depends(requerir_roles("administrador")),
+    usuario=Depends(requerir_roles("administrador", "event_owner")),
     credenciales=Depends(esquema_seguridad),
 ):
-    administrador_id = int(usuario["sub"])
+    usuario_id = int(usuario["sub"])
 
     logger.info(
-        "Solicitud de eliminación: evento_id=%s administrador_id=%s",
+        "Solicitud de eliminación: evento_id=%s usuario_id=%s",
         evento_id,
-        administrador_id,
+        usuario_id,
     )
 
     try:
-        estado = preparar_eliminacion(evento_id, None)
+        estado = preparar_eliminacion(evento_id, None if usuario["rol"] == "administrador" else usuario_id)
 
     except PermissionError as error:
         logger.warning(
@@ -546,9 +548,88 @@ def eliminar_evento(
     finalizar_eliminacion(evento_id, estado)
 
     logger.info(
-        "Evento eliminado correctamente: evento_id=%s administrador_id=%s",
+        "Evento eliminado correctamente: evento_id=%s usuario_id=%s",
         evento_id,
-        administrador_id,
+        usuario_id,
     )
 
     return {"mensaje": "Evento eliminado correctamente"}
+
+
+@app.post("/eventos/{evento_id}/cancelacion", include_in_schema=False)
+def cancelar_evento(
+    evento_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("administrador")),
+    credenciales=Depends(esquema_seguridad),
+):
+    try:
+        estado = preparar_cancelacion(evento_id)
+    except ValueError as error:
+        raise HTTPException(409, str(error)) from error
+
+    if estado is None:
+        raise HTTPException(404, "Evento no encontrado")
+
+    if estado == "cancelado":
+        return {"evento_id": evento_id, "estado": "cancelado"}
+
+    url = os.getenv("VENTAS_URL", "http://127.0.0.1:8003").rstrip("/")
+
+    try:
+        r = httpx.post(
+            f"{url}/interno/eventos/{evento_id}/cancelacion",
+            headers={
+                "Authorization": f"Bearer {credenciales.credentials}"
+            },
+            timeout=30,
+        )
+    except httpx.RequestError as error:
+        logger.error(
+            "Cancelacion pendiente: evento_id=%s",
+            evento_id,
+        )
+        raise HTTPException(
+            503, "Cancelacion pendiente. Reintente la operacion."
+        ) from error
+
+    if r.status_code != 200:
+        raise HTTPException(
+            409 if r.status_code == 409 else 503,
+            "No se confirmaron los reintegros. Cancelacion pendiente."
+        )
+
+    finalizar_cancelacion(evento_id)
+
+    logger.info(
+        "Evento cancelado: evento_id=%s administrador_id=%s",
+        evento_id,
+        usuario["sub"],
+    )
+
+    return {"evento_id": evento_id, "estado": "cancelado"}
+
+
+@app.get(
+    "/interno/eventos/{evento_id}/cancelacion",
+    status_code=204,
+    include_in_schema=False,
+)
+def autorizar_cancelacion_evento(
+    evento_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("administrador")),
+):
+    evento = consultar_propiedad_y_estado_evento(evento_id)
+
+    if evento is None:
+        raise HTTPException(
+            status_code=404,
+            detail="Evento no encontrado",
+        )
+
+    if evento["estado"] not in ("cancelando", "cancelado"):
+        raise HTTPException(
+            status_code=409,
+            detail="El evento no esta en proceso de cancelacion",
+        )
+
+    return Response(status_code=204)

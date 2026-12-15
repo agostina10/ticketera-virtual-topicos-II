@@ -1,41 +1,136 @@
 # Tasks
 
-## 1. Contratos y base del recomendador
+## 1. Sistema de recomendaciones
 
-- [x] 1.1 Actualizar contratos OpenSpec de Etapa II para recomendaciones basadas en historial y caché local; verificar que no incluyan Redis, Ollama, formularios de preferencias ni un microservicio adicional.
-- [x] 1.2 Definir modelos y funciones puras de normalización, inferencia de categorías y ciudades, elegibilidad y ranking; verificar pruebas unitarias deterministas sin HTTP ni PostgreSQL.
-- [x] 1.3 Implementar clientes HTTP del Gateway para catálogo, historial propio y disponibilidad consolidada, sin accesos directos a bases ajenas; verificar solicitudes, JWT cuando corresponda y traducción de 503/504 con dobles HTTP.
-- [x] 1.4 Implementar la recomposición de recomendaciones que excluye eventos ya comprados, no publicados, agotados, eliminados o vencidos; verificar la exclusión mediante pruebas unitarias e integración.
-- [x] 1.5 Implementar el fallback para clientes sin historial con eventos próximos y disponibles; verificar orden estable por fecha e identificador y respuesta vacía solo si no existen elegibles.
+- [x] 1.1 Definir los requisitos del sistema de
+  recomendaciones y caché en memoria.
 
-## 2. Caché local en memoria
+- [x] 1.2 Implementar las funciones para obtener
+  las preferencias del cliente según las categorías
+  y ciudades de los eventos comprados.
 
-- [x] 2.1 Implementar una interfaz de caché y una implementación en memoria con biblioteca estándar, bloqueo de concurrencia, TTL por reloj monotónico y capacidad máxima; verificar lecturas/escrituras concurrentes y ausencia de errores de carrera.
-- [x] 2.2 Implementar claves versionadas y normalizadas para catálogo y recomendaciones por cliente/límite, sin JWT ni datos sensibles; verificar igualdad para parámetros equivalentes y aislamiento entre clientes.
-- [x] 2.3 Cachear el catálogo usado por el recomendador con TTL de 120 segundos y una política de expulsión documentada; verificar hit, miss, vencimiento y límite de capacidad.
-- [x] 2.4 Cachear recomendaciones personalizadas durante 60 segundos y consultar historial/disponibilidad al recomponer; verificar que no se reutilicen como fuente de verdad para compras.
-- [x] 2.5 Implementar degradación segura ante entrada vencida, contenido inválido o error de caché; verificar que se recompone o devuelve error explícito sin eventos inventados.
-- [x] 2.6 Invalidar recomendaciones del cliente después de una compra confirmada por Gateway y el catálogo/recomendaciones locales después de publicar, editar o eliminar eventos por Gateway; verificar cada disparador y conservar TTL/revalidación para cambios externos.
-- [x] 2.7 Registrar hit, miss, vencimiento, invalidación y duración sin tokens ni historial completo; verificar los campos de observabilidad con pruebas.
+- [x] 1.3 Implementar la comunicación mediante HTTP
+  entre Gateway, Catálogo y Ventas.
 
-## 3. API e integración con el frontend
+- [x] 1.4 Excluir eventos comprados con entradas
+  activas, no publicados, agotados, eliminados
+  o cuya fecha ya pasó.
 
-- [x] 3.1 Exponer y documentar en Swagger/OpenSpec `GET /recomendaciones/mias` para el rol cliente, con límite validado, respuesta, motivos de recomendación, límites de caché local y errores explícitos de upstream; verificar 200, 401, 403, 503 y 504 según corresponda.
-- [x] 3.2 Mantener la revalidación de disponibilidad antes de responder una recomposición y preservar que Ventas confirme atómicamente toda compra; verificar que una recomendación no modifica inventario ni altera idempotencia.
-- [x] 3.3 Incorporar la sección «Recomendados para vos» en la página de eventos para clientes autenticados, reutilizando tarjetas, imágenes y enlaces existentes; verificar visualmente que el catálogo normal continúa funcionando.
-- [x] 3.4 Mostrar estados no bloqueantes para sesión ausente, cliente sin historial, falta de resultados o fallos temporales; verificar que ninguna de esas condiciones oculte ni rompa el catálogo existente.
-## 4. Verificación y preservación de Etapa I
+- [x] 1.5 No generar recomendaciones para clientes
+  sin compras activas que permitan conocer
+  sus preferencias.
 
-- [x] 4.1 Añadir pruebas unitarias del ranking para categorías/ciudades inferidas, exclusiones, fechas, empates y fallback; verificar resultados deterministas.
-- [x] 4.2 Añadir pruebas de integración del Gateway con Catálogo y Ventas para historial, disponibilidad, errores de upstream, caché e invalidaciones; verificar contratos HTTP sin bases de producción.
-- [x] 4.3 Ejecutar y registrar pruebas de regresión de catálogo, inventario, compras, concurrencia, idempotencia e historial sobre las bases `_test`; verificar que datos y contratos de Etapa I se preservan.
-- [x] 4.4 Actualizar README y bitácora con alcance obligatorio del profesor, decisiones técnicas, política de caché, límites de proceso único, pruebas y mejora futura de chatbot; verificar que no se indiquen instalaciones o servicios no utilizados.
-- [x] 4.5 Ajustar recomendaciones para usar exclusivamente compras activas en inferencia, ranking y revalidación cacheada; verificar devolución total, parcial, pendiente y rechazada sin alterar el historial completo de Ventas.
+- [x] 1.6 Recomendar solamente eventos de las
+  categorías compradas anteriormente por el cliente.
+
+## 2. Caché en memoria
+
+- [x] 2.1 Implementar la caché en memoria utilizando
+  Python, con capacidad máxima, TTL y control
+  de concurrencia.
+
+- [x] 2.2 Implementar las claves de caché para
+  identificar el catálogo y las recomendaciones
+  de cada cliente, sin guardar datos sensibles.
+
+- [x] 2.3 Guardar el catálogo en caché durante
+  120 segundos.
+
+- [x] 2.4 Guardar las recomendaciones de cada
+  cliente en caché durante 60 segundos.
+
+- [x] 2.5 Volver a generar las recomendaciones
+  cuando la información de la caché haya vencido
+  o no sea válida.
+
+- [x] 2.6 Invalidar la caché del cliente después
+  de una compra confirmada.
+
+- [x] 2.7 Invalidar la caché del catálogo y las
+  recomendaciones al publicar, modificar o
+  eliminar eventos mediante el Gateway.
+
+- [x] 2.8 Registrar los accesos, vencimientos,
+  invalidaciones y tiempos de cálculo de la caché.
+
+- [x] 2.9 Invalidar la caché del cliente cuando
+  se aprueba una devolución.
+
+## 3. API e interfaz de usuario
+
+- [x] 3.1 Implementar la ruta GET /recomendaciones/mias
+  para clientes autenticados.
+
+- [x] 3.2 Verificar la disponibilidad de entradas,
+  manteniendo la validación definitiva de las
+  compras en Ventas.
+
+- [x] 3.3 Incorporar la sección Recomendados para vos,
+  manteniendo las tarjetas, imágenes, enlaces
+  y estética del catálogo.
+
+- [x] 3.4 Ocultar la sección de recomendaciones
+  cuando no existan eventos para recomendar.
+
+- [x] 3.5 Mantener el funcionamiento del catálogo
+  independientemente de las recomendaciones.
+
+## 4. Pruebas y validación
+
+- [x] 4.1 Incorporar pruebas unitarias del sistema
+  de recomendaciones.
+
+- [x] 4.2 Incorporar pruebas de integración entre
+  Gateway, Catálogo y Ventas.
+
+- [x] 4.3 Utilizar solamente las compras activas
+  para obtener las preferencias del cliente.
+
+- [ ] 4.4 Verificar que los clientes nuevos no
+  reciban recomendaciones.
+
+- [ ] 4.5 Verificar que se recomienden solamente
+  eventos de las categorías compradas anteriormente.
+
+- [ ] 4.6 Verificar que no se recomienden eventos
+  comprados, agotados o cuya fecha ya pasó.
+
+- [ ] 4.7 Verificar el comportamiento de las
+  recomendaciones después de una devolución
+  total, parcial, pendiente o rechazada.
+
+- [ ] 4.8 Verificar el funcionamiento de la caché,
+  sus tiempos de duración e invalidaciones.
+
+- [ ] 4.9 Verificar que la sección de recomendaciones
+  se oculte cuando no existan resultados.
+
+- [ ] 4.10 Actualizar las pruebas automatizadas
+  según las nuevas reglas de recomendaciones.
+
+- [ ] 4.11 Ejecutar las pruebas automatizadas.
+
+- [ ] 4.12 Ejecutar las pruebas de regresión para
+  verificar que las funcionalidades anteriores
+  continúen funcionando correctamente.
+
+- [ ] 4.13 Actualizar la documentación del proyecto.
+
+- [ ] 4.14 Validar OpenSpec.
 
 ## Workflow follow-up
 
-- No instalar Redis, Docker, Ollama ni dependencias adicionales sin una autorización posterior específica.
-- No ejecutar migraciones ni modificar bases de datos para esta Etapa II: las preferencias se infieren del historial existente.
-- No archivar el change hasta completar y verificar las 20 tareas, revisar documentación y preservar las regresiones de Etapa I.
-- Mantener fuera del alcance chatbot, devoluciones, colas, búsqueda avanzada y Etapa III.
-- Mantener como pendiente prioritario de seguridad la asignación de roles privilegiados por registro público basado en dominio de correo; no resolverla en esta change.
+- No instalar dependencias adicionales sin autorización.
+
+- No modificar las bases de datos reales durante
+  las pruebas.
+
+- Realizar las pruebas en entornos aislados.
+
+- Mantener las funcionalidades de la Etapa I.
+
+- Documentar las demás funcionalidades en sus
+  respectivos changes de OpenSpec.
+
+- Archivar el change una vez completadas y
+  verificadas todas las tareas.

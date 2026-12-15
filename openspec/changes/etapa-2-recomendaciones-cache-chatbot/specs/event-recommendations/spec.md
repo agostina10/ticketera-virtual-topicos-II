@@ -2,55 +2,101 @@
 
 ## Purpose
 
-Generar recomendaciones personalizadas para clientes autenticados a partir del historial privado de compras, el catálogo publicado y la disponibilidad verificable.
+Generar recomendaciones personalizadas para clientes
+autenticados según su historial de compras activas
+y la disponibilidad de entradas.
 
 ## ADDED Requirements
 
-### Requirement: Recomendaciones inferidas del historial
-El Gateway MUST generar recomendaciones personalizadas para un cliente autenticado infiriendo preferencias de categorías, ciudades y características observables de eventos con compras activas, sin requerir formulario ni persistencia manual de preferencias y sin eliminar el historial completo de compras.
+### Requirement: Recomendaciones según el historial
 
-#### Scenario: Recomendaciones válidas
-- **GIVEN** el cliente tiene compras previas y existen eventos publicados disponibles
+El Gateway MUST generar recomendaciones según las
+categorías y ciudades de los eventos comprados
+anteriormente por el cliente, sin solicitar un
+formulario de preferencias.
+
+#### Scenario: Cliente con compras activas
+- **GIVEN** el cliente tiene compras activas
 - **WHEN** solicita sus recomendaciones
-- **THEN** recibe eventos ordenados de forma determinista con una razón de coincidencia basada en el historial
+- **THEN** recibe eventos disponibles de las categorías
+  que compró anteriormente.
+
+#### Scenario: Cliente con distintas categorías
+- **GIVEN** el cliente compró eventos de distintas
+  categorías y conserva compras activas
+- **WHEN** solicita sus recomendaciones
+- **THEN** recibe recomendaciones de esas categorías.
 
 #### Scenario: Cliente sin historial
-- **GIVEN** el cliente no tiene compras previas
+- **GIVEN** el cliente no tiene compras activas
+  que permitan conocer sus preferencias
 - **WHEN** solicita sus recomendaciones
-- **THEN** recibe eventos publicados y disponibles próximos, ordenados por fecha e identificador
+- **THEN** no recibe recomendaciones.
 
-### Requirement: Elegibilidad y revalidación
-El Gateway MUST excluir eventos ya comprados por el cliente, vencidos, no publicados, eliminados o sin disponibilidad, y MUST revalidar historial y disponibilidad mediante Ventas antes de responder, incluso cuando el ranking provenga de caché.
+### Requirement: Eventos que se pueden recomendar
+
+El Gateway MUST excluir los eventos agotados,
+eliminados, no publicados, cuya fecha ya pasó
+o que el cliente ya compró y conserva con
+entradas activas.
 
 #### Scenario: Evento agotado o comprado
-- **GIVEN** un evento figura en el catálogo pero está agotado o ya fue comprado por el cliente
-- **WHEN** se calculan recomendaciones
-- **THEN** el evento no aparece en la respuesta
+- **WHEN** se generan las recomendaciones
+- **THEN** no se muestran eventos agotados ni eventos
+  que el cliente conserva con entradas activas.
 
-#### Scenario: Cambio de disponibilidad sobre resultado cacheado
-- **GIVEN** existe un resultado cacheado y un evento se agotó o el cliente lo compró posteriormente
-- **WHEN** el Gateway responde recomendaciones
-- **THEN** consulta historial y disponibilidad vigentes y excluye ese evento
+#### Scenario: Evento cuya fecha ya pasó
+- **WHEN** se generan las recomendaciones
+- **THEN** no se muestran eventos cuya fecha ya pasó.
+
+#### Scenario: Recomendaciones guardadas en caché
+- **GIVEN** existen recomendaciones guardadas en caché
+- **WHEN** el cliente solicita sus recomendaciones
+- **THEN** se verifican las compras activas, la fecha
+  del evento y la disponibilidad de entradas.
 
 #### Scenario: Devolución total aprobada
-- **GIVEN** todas las compras del cliente para un evento fueron devueltas y están inactivas
-- **WHEN** el evento sigue publicado, futuro y disponible
-- **THEN** vuelve a ser elegible y no aporta preferencias por esas compras devueltas
+- **GIVEN** todas las entradas compradas por el cliente
+  para un evento fueron devueltas
+- **WHEN** se generan las recomendaciones
+- **THEN** el evento puede volver a recomendarse
+  si cumple con los demás requisitos.
+  Las compras devueltas no se utilizan para
+  obtener las preferencias del cliente.
 
 #### Scenario: Devolución parcial, pendiente o rechazada
-- **GIVEN** existe al menos una compra activa para el evento, incluso si otra entrada fue devuelta o tiene una devolución pendiente o rechazada
-- **WHEN** se calculan o revalidan recomendaciones
-- **THEN** el evento permanece excluido
+- **GIVEN** el cliente conserva al menos una entrada
+  activa para un evento
+- **WHEN** se generan las recomendaciones
+- **THEN** ese evento no se recomienda.
 
-### Requirement: Consulta mediante APIs
-El Gateway MUST obtener catálogo, historial y disponibilidad mediante las APIs de los servicios propietarios y MUST NOT leer directamente bases ajenas.
+### Requirement: Visualización de recomendaciones
 
-#### Scenario: Catálogo disponible
-- **GIVEN** Catálogo y Ventas responden correctamente
-- **WHEN** se generan recomendaciones
-- **THEN** el resultado usa eventos publicados, historial propio y disponibilidad obtenidos mediante HTTP
+El catálogo MUST mostrar la sección Recomendados
+para vos solamente cuando existan recomendaciones.
 
-#### Scenario: Servicio externo no disponible
-- **GIVEN** Catálogo o Ventas no responden
-- **WHEN** se solicitan recomendaciones
-- **THEN** devuelve un error explícito sin inventar eventos ni afirmar disponibilidad
+#### Scenario: Cliente con recomendaciones
+- **WHEN** existen eventos para recomendar
+- **THEN** se muestra la sección Recomendados para vos.
+
+#### Scenario: Cliente sin recomendaciones
+- **WHEN** no existen eventos para recomendar
+- **THEN** se oculta la sección de recomendaciones
+  y el catálogo continúa funcionando normalmente.
+
+### Requirement: Comunicación entre microservicios
+
+El Gateway MUST consultar Catálogo y Ventas mediante
+HTTP y MUST NOT acceder directamente a sus bases
+de datos.
+
+#### Scenario: Servicios disponibles
+- **WHEN** se generan las recomendaciones
+- **THEN** se consultan los eventos publicados,
+  el historial de compras del cliente y la
+  disponibilidad de entradas.
+
+#### Scenario: Servicio no disponible
+- **WHEN** Catálogo o Ventas no responden
+- **THEN** se informa el error sin generar
+  recomendaciones incorrectas.

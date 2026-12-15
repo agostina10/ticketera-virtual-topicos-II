@@ -28,11 +28,23 @@ def _bloquear_evento(session, evento_id):
         session.execute(text("SELECT pg_advisory_xact_lock(74104, :evento_id)"), {"evento_id": evento_id})
 
 
+def _evento_cancelado(session, evento_id):
+    return session.execute(
+        text("""
+            SELECT evento_id
+            FROM cancelaciones_evento
+            WHERE evento_id = :evento_id
+        """),
+        {"evento_id": evento_id},
+    ).scalar_one_or_none() is not None
+
 def _configuracion(session, evento_id):
     return session.get(ConfiguracionColaEvento, evento_id)
 
 
 def _vencer_y_promover(session, evento_id, ahora):
+    if _evento_cancelado(session, evento_id):
+        return None
     configuracion = _configuracion(session, evento_id)
     if configuracion is None or not configuracion.habilitada:
         return configuracion
@@ -76,6 +88,8 @@ def _serializar(solicitud, posicion=None):
 def configurar_cola(evento_id, habilitada, capacidad_simultanea=1, maximo_pendientes=100, duracion_turno_segundos=600):
     with SessionLocal.begin() as session:
         _bloquear_evento(session, evento_id)
+        if _evento_cancelado(session, evento_id):
+            raise ColaConflictError('El evento fue cancelado')
         configuracion = _configuracion(session, evento_id)
         if configuracion is None:
             configuracion = ConfiguracionColaEvento(evento_id=evento_id)
@@ -112,6 +126,8 @@ def ingresar_a_cola(cliente_id, evento_id, operation_id, ahora=None):
     try:
         with SessionLocal.begin() as session:
             _bloquear_evento(session, evento_id)
+            if _evento_cancelado(session, evento_id):
+                raise ColaConflictError('El evento fue cancelado')
             configuracion = _vencer_y_promover(session, evento_id, ahora)
             if configuracion is None or not configuracion.habilitada:
                 raise ColaConflictError("La cola no está habilitada para este evento")
@@ -181,6 +197,8 @@ def cancelar_solicitud(cliente_id, solicitud_id, ahora=None):
 def reclamar_turno_para_compra(cliente_id, evento_id, ahora=None):
     with SessionLocal.begin() as session:
         _bloquear_evento(session, evento_id)
+        if _evento_cancelado(session, evento_id):
+            raise ColaConflictError('El evento fue cancelado')
         configuracion = _vencer_y_promover(session, evento_id, _ahora(ahora))
         if configuracion is None or not configuracion.habilitada:
             return None
@@ -211,6 +229,9 @@ def finalizar_turno_compra(solicitud_id, confirmada, ahora=None):
         if solicitud is None:
             return
         _bloquear_evento(session, solicitud.evento_id)
+        session.refresh(solicitud)
+        if _evento_cancelado(session, solicitud.evento_id):
+            return
         if solicitud.estado == "comprando":
             solicitud.estado = "comprado" if confirmada else "habilitado"
             if confirmada:

@@ -2,52 +2,152 @@
 
 ## Context
 
-La Etapa I ya dispone de un Gateway autenticado, Catálogo de eventos publicados y Ventas con disponibilidad e historial privado de compras. Cada microservicio conserva su propia base PostgreSQL y se comunica por HTTP. No hay cliente Redis, Redis ni Ollama entre las tecnologías disponibles, y no se los incorporará en esta etapa.
+La Etapa I cuenta con tres microservicios: Gateway,
+Catálogo y Ventas. Cada microservicio tiene su propia
+base de datos PostgreSQL y se comunica mediante HTTP.
+
+Para esta etapa se incorpora un sistema de recomendaciones
+personalizadas y una caché en memoria utilizando Python.
+No se utiliza Redis por cuestiones de espacio disponible
+en la computadora.
 
 ## Goals / Non-Goals
 
-**Goals:**
-- Generar recomendaciones personalizadas dentro del Gateway para clientes autenticados.
-- Inferir preferencias de categorías, ciudades y características observables a partir del historial de compras, sin formulario manual ni nueva persistencia.
-- Consultar Catálogo y Ventas por HTTP y revalidar disponibilidad antes de devolver resultados recompuestos.
-- Implementar caché local en memoria, con TTL, capacidad máxima, invalidación y seguridad frente a concurrencia.
-- Mostrar «Recomendados para vos» en el frontend conservando la estética y los enlaces actuales.
+**Objetivos:**
 
-**Non-Goals:**
-- Crear un microservicio, puerto, base de datos o migración exclusivos de recomendaciones.
-- Acceder directamente a las bases de Catálogo o Ventas desde Gateway.
-- Persistir preferencias manuales, agregar una pantalla de preferencias o pedir criterios al cliente mediante formulario.
-- Usar la caché como fuente de verdad para disponibilidad o autorización de compra.
-- Instalar Redis, Docker, Ollama, clientes externos o cualquier dependencia nueva.
-- Implementar chatbot, Tool Calling, compras conversacionales, devoluciones, colas, búsqueda avanzada o funcionalidades de la Etapa III.
+- Generar recomendaciones para clientes autenticados.
+- Tener en cuenta las categorías y ciudades de los
+  eventos comprados anteriormente.
+- Recomendar solamente eventos de las categorías que
+  el cliente compró anteriormente.
+- Recomendar eventos con entradas disponibles.
+- No recomendar eventos que el cliente ya compró
+  y conserva con entradas activas.
+- No recomendar eventos cuya fecha ya pasó.
+- Implementar una caché en memoria para mejorar
+  los tiempos de respuesta.
+- Mantener la estética actual del sistema.
+- Ocultar la sección de recomendaciones cuando no
+  haya eventos para recomendar.
+
+**Fuera del alcance:**
+
+- Crear un microservicio exclusivo para recomendaciones.
+- Crear una nueva base de datos para las preferencias.
+- Solicitar al cliente que complete un formulario
+  con sus preferencias.
+- Acceder directamente a las bases de datos de otros
+  microservicios.
+- Realizar compras mediante el sistema de recomendaciones.
 
 ## Decisions
 
-- El Gateway compone `GET /recomendaciones/mias`, protegido para el rol `cliente`; conserva las rutas públicas existentes y traduce fallos de Catálogo o Ventas a 503/504 explícitos.
-- Para recomponer, Gateway obtiene por HTTP el catálogo publicado, el historial propio del cliente y la disponibilidad consolidada. Catálogo sigue siendo dueño de eventos y Ventas de compras/disponibilidad.
-- El ranking, la inferencia de preferencias y la revalidación de resultados cacheados usan la misma semántica: solo compras con `activa=true` excluyen un evento y aportan preferencias. Una devolución total aprobada deja todas sus entradas inactivas y vuelve elegible el evento; una devolución parcial conserva la exclusión mientras exista alguna entrada activa; devoluciones pendientes o rechazadas mantienen las entradas activas. El historial completo se conserva en Ventas.
-- No se modifica PostgreSQL: las preferencias se derivan en memoria a partir de las compras consultadas. Esto evita una migración y conserva todos los datos de Etapa I.
-- La caché se implementa como una interfaz interna y una implementación en memoria del proceso Gateway, usando biblioteca estándar, bloqueo de exclusión mutua, reloj monotónico para TTL y límite máximo de entradas con expulsión determinista de la menos recientemente usada o más antigua documentada por la implementación.
-- Se cachea el catálogo publicado usado por el recomendador con TTL de 120 segundos y los resultados de recomendaciones por cliente con TTL de 60 segundos. Historial y disponibilidad no se cachean: se consultan al recomponer para minimizar recomendaciones obsoletas.
-- Las claves incluyen un prefijo de versión, tipo de dato y parámetros relevantes: la clave de recomendación incluye cliente y límite normalizado. Las entradas no incluyen JWT ni datos sensibles.
-- Gateway invalida la caché del cliente después de una compra confirmada gestionada por su ruta y vacía el catálogo/recomendaciones locales cuando publica, edita o elimina eventos mediante sus propias rutas. Como no hay eventos distribuidos entre procesos, TTL y revalidación de disponibilidad cubren cambios originados fuera del Gateway o en otra instancia.
-- La caché es una optimización: ante entrada vencida, error, corrupción, capacidad alcanzada o fallo interno, Gateway recompone el resultado sin devolver éxito ficticio. Ventas mantiene la validación atómica definitiva al comprar.
-- El frontend solo solicita recomendaciones si existe sesión de cliente; muestra tarjetas compatibles, estado vacío o error no bloqueante y no interfiere con la carga habitual del catálogo.
-- La asignación de roles `administrador` y `event_owner` mediante registro público basado solo en dominio de correo queda registrada como pendiente prioritario de seguridad y fuera del alcance de esta corrección.
+- El sistema de recomendaciones se encuentra en el
+  Gateway y utiliza la ruta GET /recomendaciones/mias.
+  Solamente pueden acceder los clientes autenticados.
+
+- El Gateway consulta mediante HTTP los eventos
+  publicados, el historial de compras del cliente
+  y la disponibilidad de entradas.
+
+- Las preferencias se obtienen a partir de las compras
+  activas del cliente, teniendo en cuenta las categorías
+  y ciudades de los eventos.
+
+- Si el cliente compró eventos de distintas categorías,
+  se pueden recomendar eventos de esas categorías.
+
+- Si el cliente no tiene compras activas que permitan
+  conocer sus preferencias, no recibe recomendaciones.
+
+- No se recomiendan eventos agotados, eventos cuya fecha
+  ya pasó ni eventos que el cliente ya compró y conserva
+  con entradas activas.
+
+- Si se aprueba una devolución total, el evento puede
+  volver a recomendarse siempre que cumpla con los
+  demás requisitos.
+
+- Si la devolución es parcial y el cliente todavía
+  conserva entradas activas, el evento no se recomienda.
+
+- Las devoluciones pendientes o rechazadas no modifican
+  las preferencias ni la exclusión del evento comprado.
+
+- Las preferencias se calculan en memoria, sin necesidad
+  de crear nuevas tablas en PostgreSQL.
+
+- La caché se implementa en Python dentro del Gateway,
+  con un tiempo de duración, una capacidad máxima y
+  mecanismos para controlar el acceso concurrente.
+
+- La caché del catálogo tiene una duración de 120 segundos
+  y la caché de recomendaciones de cada cliente tiene
+  una duración de 60 segundos.
+
+- No se guarda en caché el historial de compras ni la
+  disponibilidad de entradas.
+
+- Las claves de la caché permiten identificar las
+  recomendaciones de cada cliente y el límite solicitado.
+  No se guardan contraseñas ni tokens JWT.
+
+- Cuando un cliente realiza una compra o se aprueba
+  una devolución, se invalida su caché de recomendaciones.
+
+- Cuando se publica, modifica o elimina un evento,
+  se invalida la caché del catálogo y de las recomendaciones.
+
+- Antes de mostrar las recomendaciones guardadas en
+  caché, se vuelve a verificar la disponibilidad,
+  la fecha del evento y las compras activas del cliente.
+
+- Ventas sigue siendo el microservicio encargado de
+  verificar la disponibilidad definitiva al realizar
+  una compra.
+
+- La sección Recomendados para vos se muestra solamente
+  cuando el cliente tiene recomendaciones disponibles.
+
+- Si no hay recomendaciones o el cliente no inició
+  sesión, el catálogo sigue funcionando normalmente.
+
+- El chatbot, las devoluciones, la búsqueda avanzada,
+  las colas y la seguridad del registro de usuarios
+  se documentan en sus respectivos changes de OpenSpec.
 
 ## Risks / Trade-offs
 
-- Caché por proceso no se comparte entre varias instancias → se documenta esta limitación; una caché distribuida podrá evaluarse en una change futura sin cambiar el contrato del recomendador.
-- Un evento puede agotarse luego de ser recomendado → se revalida disponibilidad al recomponer y Ventas conserva la confirmación transaccional definitiva al comprar.
-- Cambios externos a Gateway no disparan invalidación inmediata → TTL corto del catálogo y resultados, más revalidación, reducen la ventana de obsolescencia.
-- Catálogo o Ventas lentos/no disponibles → se respetan timeouts actuales y se devuelve 503/504 sin inventar recomendaciones.
-- El historial no aporta preferencias explícitas de fecha, horario, público destinatario o presupuesto → esos criterios se reservan para una mejora futura, incluido un chatbot que reutilice este motor.
-- La elevación pública por dominio de correo puede permitir privilegios no autorizados → debe reemplazarse en una change prioritaria por aprovisionamiento administrativo y/o verificación de identidad; no se modifica aquí.
+- La caché en memoria no se comparte entre distintas
+  instancias del Gateway.
+
+- Si se reinicia el Gateway, se pierde el contenido
+  de la caché y se vuelve a generar cuando sea necesario.
+
+- Un evento puede agotarse después de ser recomendado.
+  Por eso se vuelve a consultar su disponibilidad y
+  Ventas realiza la validación definitiva al comprar.
+
+- Si Catálogo o Ventas no responden, el sistema informa
+  el error sin generar recomendaciones incorrectas.
+
+- Los clientes nuevos no reciben recomendaciones hasta
+  contar con compras activas que permitan conocer sus
+  preferencias.
+
 
 ## Migration Plan
 
-No requiere migración de bases ni cambios de datos. La implementación será aditiva en Gateway y frontend, reutilizando rutas y datos existentes. Las pruebas usarán exclusivamente las bases aisladas configuradas para `ticketera_gateway_test`, `ticketera_catalogo_test` y `ticketera_ventas_test`.
+No se necesitan nuevas tablas ni migraciones de
+PostgreSQL para el sistema de recomendaciones y caché.
+
+Se utilizan los datos existentes de Catálogo y Ventas.
+
+Las pruebas automatizadas se realizarán en entornos
+aislados, sin modificar los datos de las bases reales.
 
 ## Open Questions
 
-- Ninguna decisión pendiente bloquea la implementación: el tamaño exacto de la caché y la política concreta de expulsión se definirán como constantes configurables documentadas, manteniendo el requisito de capacidad acotada y comportamiento determinista.
+No hay decisiones pendientes para esta funcionalidad.
+Queda pendiente realizar las pruebas finales para
+verificar el funcionamiento de las modificaciones.

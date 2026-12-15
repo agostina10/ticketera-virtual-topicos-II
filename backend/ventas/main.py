@@ -21,6 +21,7 @@ from .catalogo_client import (
     obtener_inicio_evento,
     validar_evento_publicado,
     validar_evento_gestionable,
+    validar_evento_cancelable,
 )
 from .database import (
     InventarioConflictError,
@@ -30,6 +31,8 @@ from .database import (
     consultar_devoluciones_pendientes,
     consultar_evento_de_compras_cliente,
     consultar_compras_cliente,
+    consultar_saldo_cliente,
+    reintegrar_evento_cancelado,
     consultar_compras_administrativas,
     contar_compras_cliente,
     consultar_disponibilidad_eventos,
@@ -101,6 +104,10 @@ def obtener_disponibilidad_eventos(ids: list[int] = Query(...)):
         },
     }
 
+
+@app.get("/saldo/mio")
+def obtener_mi_saldo(usuario=Depends(requerir_roles("cliente"))):
+    return consultar_saldo_cliente(int(usuario["sub"]))
 
 @app.get("/compras/mias")
 def obtener_mis_compras(usuario=Depends(requerir_roles("cliente"))):
@@ -290,6 +297,12 @@ def comprar_entrada(
             asiento_ids,
             solicitud.zona_id,
             cantidad,
+            usar_saldo=solicitud.usar_saldo,
+            aplicar_saldo=aplicar_saldo_compra,
+            validar_publicacion=lambda: validar_evento_publicado(
+                solicitud.evento_id,
+                credenciales.credentials,
+            ),
         )
         logger.info(
             "Resultado de compra: cliente_id=%s evento_id=%s estado=%s",
@@ -298,6 +311,12 @@ def comprar_entrada(
             estado,
         )
         confirmada = True
+
+    except CatalogoTimeoutError as error:
+        raise HTTPException(status_code=504, detail=str(error)) from error
+
+    except CatalogoUnavailableError as error:
+        raise HTTPException(status_code=503, detail=str(error)) from error
 
     except (LookupError, ValueError, ColaConflictError) as error:
         logger.warning(
@@ -486,3 +505,39 @@ def eliminar_inventario(evento_id: int = Path(gt=0), usuario=Depends(requerir_ro
     if r.status_code != 200: raise HTTPException(403, "Eliminación no autorizada")
     if not eliminar_inventario_sin_compras(evento_id): raise HTTPException(409, "Existen compras asociadas")
     return Response(status_code=204)
+
+
+@app.post(
+    "/interno/eventos/{evento_id}/cancelacion",
+    include_in_schema=False,
+)
+def cancelar_evento_ventas(
+    evento_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("administrador")),
+    credenciales=Depends(esquema_seguridad),
+):
+    try:
+        validar_evento_cancelable(
+            evento_id, credenciales.credentials
+        )
+        resultado = reintegrar_evento_cancelado(
+            evento_id, int(usuario["sub"])
+        )
+    except CatalogoForbiddenError as error:
+        raise HTTPException(403, str(error)) from error
+    except CatalogoTimeoutError as error:
+        raise HTTPException(504, str(error)) from error
+    except CatalogoUnavailableError as error:
+        raise HTTPException(503, str(error)) from error
+    except (LookupError, ValueError, DevolucionConflictError) as error:
+        raise HTTPException(409, str(error)) from error
+
+    logger.info(
+        "Reintegro por cancelacion: evento_id=%s administrador_id=%s",
+        evento_id,
+        usuario["sub"],
+    )
+
+    return resultado
+
+from .database import aplicar_saldo_compra

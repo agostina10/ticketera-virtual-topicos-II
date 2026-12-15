@@ -136,3 +136,40 @@ def validar_evento_gestionable(evento_id: int, token: str) -> None:
         raise CatalogoUnavailableError(
             "El servicio de Catálogo no pudo autorizar la gestión del evento"
         )
+
+
+def validar_evento_cancelable(evento_id: int, token: str) -> None:
+    url = f"{CATALOGO_URL}/interno/eventos/{evento_id}/cancelacion"
+
+    try:
+        with httpx.Client(timeout=5.0) as cliente:
+            respuesta = cliente.get(
+                url,
+                headers={"Authorization": f"Bearer {token}"},
+            )
+    except httpx.TimeoutException as error:
+        raise CatalogoTimeoutError(
+            "El servicio de Catalogo tardo demasiado en responder"
+        ) from error
+    except httpx.RequestError as error:
+        raise CatalogoUnavailableError(
+            "El servicio de Catalogo no esta disponible"
+        ) from error
+
+    if respuesta.status_code == 404:
+        raise LookupError("Evento no encontrado")
+
+    if respuesta.status_code in (401, 403):
+        raise CatalogoForbiddenError(
+            "Cancelacion no autorizada"
+        )
+
+    if respuesta.status_code == 409:
+        raise LookupError(
+            "El evento no se encuentra en proceso de cancelacion"
+        )
+
+    if respuesta.status_code != 204:
+        raise CatalogoUnavailableError(
+            "Catalogo no pudo autorizar la cancelacion"
+        )

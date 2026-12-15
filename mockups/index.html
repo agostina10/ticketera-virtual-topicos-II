@@ -67,7 +67,7 @@
         <div class="field">
           <label for="ciudad">Ciudad</label>
           <select id="ciudad">
-            <option value="">Todas las ciudades</option>
+            <option value="">Seleccionar Ciudad</option>
             <option>CABA</option><option>La Plata</option><option>Mar del Plata</option><option>Córdoba</option><option>Villa Carlos Paz</option>
           </select>
         </div>
@@ -172,10 +172,16 @@
         const datos = await respuesta.json();
         if (!Array.isArray(datos.recomendaciones)) throw new Error("No pudimos cargar recomendaciones en este momento.");
         if (!datos.recomendaciones.length) {
+          recommendationsSection.hidden = true;
+          return;
+        }
+
+        recommendationsSection.hidden = false;
+        /* if (!datos.recomendaciones.length) {
           recommendationsState.textContent = "Por ahora no encontramos eventos recomendables para vos.";
           recommendationsState.hidden = false;
           return;
-        }
+        } */
         recommendationsGrid.innerHTML = datos.recomendaciones.map(({ evento, motivo }) =>
           tarjetaEvento(evento, motivo)
         ).join("");
@@ -210,7 +216,12 @@
             )) {
           throw new Error("No se pudo consultar la disponibilidad de los eventos.");
         }
-        const eventos = document.getElementById("solo-disponibles").checked ? datos.eventos.filter(evento => evento.entradas_disponibles > 0) : datos.eventos;
+        /* const eventos = document.getElementById("solo-disponibles").checked ? datos.eventos.filter(evento => evento.entradas_disponibles > 0) : datos.eventos; */
+      const eventos = (
+  document.getElementById("solo-disponibles").checked
+    ? datos.eventos.filter(evento => evento.entradas_disponibles > 0)
+    : [...datos.eventos]
+).sort((a, b) => b.entradas_disponibles - a.entradas_disponibles);
         document.getElementById("event-count").textContent =
           `${eventos.length} evento${eventos.length === 1 ? "" : "s"} publicado${eventos.length === 1 ? "" : "s"}`;
         if (!eventos.length) {
@@ -224,9 +235,28 @@
       }
     }
 
-    document.getElementById("filter-button").addEventListener("click", cargarEventos);
+    /* document.getElementById("filter-button").addEventListener("click", cargarEventos);
     document.getElementById("buscar").addEventListener("input", cargarEventos);
-    document.getElementById('solo-disponibles').addEventListener('change', cargarEventos);
+    document.getElementById('solo-disponibles').addEventListener('change', cargarEventos); */
+    function buscarEventos() {
+    const ciudad = document.getElementById("ciudad");
+
+    if (!ciudad.value) {
+        alert("Seleccioná una ciudad para realizar la búsqueda.");
+        ciudad.focus();
+        return;
+    }
+
+    cargarEventos();
+}
+
+document.getElementById("filter-button").addEventListener("click", buscarEventos);
+
+document.getElementById("buscar").addEventListener("input", () => {
+    if (document.getElementById("ciudad").value) {
+        cargarEventos();
+    }
+});
     document.getElementById('clear-filters').addEventListener('click', () => {
       for (const id of ['buscar','ciudad','fecha','categoria']) document.getElementById(id).value = '';
       document.getElementById('solo-disponibles').checked = false;

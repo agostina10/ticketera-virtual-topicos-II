@@ -1060,6 +1060,35 @@ def consultar_inventario(evento_id: int = Path(gt=0)):
         raise HTTPException(status_code=503, detail="El servicio de Ventas no está disponible")
 
 
+@app.get("/saldo/mio")
+def consultar_mi_saldo(
+    usuario=Depends(requerir_roles("cliente")),
+    credenciales: HTTPAuthorizationCredentials = Depends(autenticacion_bearer),
+):
+    try:
+        with httpx.Client(timeout=5.0) as cliente:
+            respuesta = cliente.get(
+                f"{VENTAS_URL}/saldo/mio",
+                headers={"Authorization": f"Bearer {credenciales.credentials}"},
+            )
+        respuesta.raise_for_status()
+        return respuesta.json()
+    except httpx.TimeoutException:
+        raise HTTPException(
+            status_code=504,
+            detail="El servicio de Ventas tardo demasiado en responder"
+        )
+    except httpx.HTTPStatusError as error:
+        raise HTTPException(
+            status_code=error.response.status_code,
+            detail="No se pudo consultar el saldo"
+        )
+    except (httpx.RequestError, ValueError):
+        raise HTTPException(
+            status_code=503,
+            detail="El servicio de Ventas no esta disponible"
+        )
+
 @app.get("/compras/mias")
 def consultar_mis_compras(
     usuario=Depends(requerir_roles("cliente")),
@@ -1256,3 +1285,33 @@ def eliminar_evento(evento_id: int = Path(gt=0), usuario=Depends(requerir_roles(
     contenido = _leer_respuesta_json(r, "Catálogo")
     invalidar_cache_por_cambio_evento()
     return contenido
+
+
+@app.post("/eventos/{evento_id}/cancelacion")
+def cancelar_evento(
+    evento_id: int = Path(gt=0),
+    usuario=Depends(requerir_roles("administrador")),
+    credenciales=Depends(autenticacion_bearer),
+):
+    invalidar_cache_por_cambio_evento()
+
+    try:
+        with httpx.Client(timeout=40) as cliente:
+            r = cliente.post(
+                f"{CATALOGO_URL}/eventos/{evento_id}/cancelacion",
+                headers={
+                    "Authorization": f"Bearer {credenciales.credentials}"
+                },
+            )
+
+        _validar_respuesta_servicio(r, "Catalogo", (200,))
+        return _leer_respuesta_json(r, "Catalogo")
+
+    except httpx.RequestError as error:
+        raise HTTPException(
+            503,
+            "No se confirmo la cancelacion. Reintenta."
+        ) from error
+
+    finally:
+        invalidar_cache_por_cambio_evento()

@@ -19,6 +19,7 @@ class SolicitudCompra(_SolicitudCompraBase):
 
 
 class SolicitudCompraAgrupada(_SolicitudCompraBase):
+    usar_saldo: bool = False
     asiento_ids: list[int] | None = Field(default=None, min_length=1)
     cantidad: int | None = Field(default=None, gt=0)
 

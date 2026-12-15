@@ -106,6 +106,11 @@ class Zona(Base):
 
 
 class OperacionCompra(Base):
+    saldo_aplicado: Mapped[Decimal] = mapped_column(
+        Numeric(14, 2), nullable=False,
+        default=Decimal("0.00"), server_default="0.00"
+    )
+
     __tablename__ = "operaciones_compra"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
@@ -316,4 +321,88 @@ class SolicitudColaEvento(Base):
         ),
         Index("ix_solicitudes_cola_evento_estado_secuencia", "evento_id", "estado", "secuencia"),
         Index("ix_solicitudes_cola_cliente_evento", "cliente_id", "evento_id"),
+    )
+
+
+class SaldoCliente(Base):
+    __tablename__ = "saldos_clientes"
+
+    cliente_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    saldo: Mapped[Decimal] = mapped_column(
+        Numeric(14, 2), nullable=False,
+        default=Decimal("0.00"), server_default="0.00"
+    )
+    actualizado_en: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+    __table_args__ = (
+        CheckConstraint("saldo >= 0", name="ck_saldo_no_negativo"),
+    )
+
+
+class MovimientoSaldo(Base):
+    __tablename__ = "movimientos_saldo"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    cliente_id: Mapped[int] = mapped_column(
+        ForeignKey("saldos_clientes.cliente_id"), nullable=False
+    )
+    tipo: Mapped[str] = mapped_column(Text, nullable=False)
+    importe: Mapped[Decimal] = mapped_column(
+        Numeric(14, 2), nullable=False
+    )
+    concepto: Mapped[str] = mapped_column(Text, nullable=False)
+    referencia: Mapped[str] = mapped_column(Text, nullable=False)
+    fecha: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "tipo IN ('acreditacion', 'consumo')",
+            name="ck_movimiento_tipo"
+        ),
+        CheckConstraint(
+            "importe > 0", name="ck_movimiento_importe"
+        ),
+        UniqueConstraint(
+            "cliente_id", "referencia",
+            name="uq_movimiento_cliente_referencia"
+        ),
+        Index("ix_movimientos_saldo_cliente", "cliente_id"),
+    )
+
+
+class CancelacionEvento(Base):
+    __tablename__ = "cancelaciones_evento"
+
+    evento_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    administrador_id: Mapped[int] = mapped_column(Integer, nullable=False)
+    estado: Mapped[str] = mapped_column(
+        Text, nullable=False, server_default="pendiente"
+    )
+    fecha: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    total_reintegrado: Mapped[Decimal] = mapped_column(
+        Numeric(14, 2), nullable=False
+    )
+    entradas_reintegradas: Mapped[int] = mapped_column(
+        Integer, nullable=False
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "estado IN ('pendiente', 'completada')",
+            name="ck_cancelacion_estado"
+        ),
+        CheckConstraint(
+            "total_reintegrado >= 0",
+            name="ck_cancelacion_total"
+        ),
+        CheckConstraint(
+            "entradas_reintegradas >= 0",
+            name="ck_cancelacion_entradas"
+        ),
     )
