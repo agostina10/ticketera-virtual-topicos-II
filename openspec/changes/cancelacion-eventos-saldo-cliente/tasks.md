@@ -1,4 +1,4 @@
-# Tasks
+﻿# Tasks
 
 ## 1. Preparacion
 
@@ -105,7 +105,7 @@
 - [x] 8.19 Verificar la conservacion de datos historicos.
 - [x] 8.20 Actualizar la documentacion.
 - [x] 8.21 Validar OpenSpec.
-- [ ] 8.22 Realizar commit y push a GitHub.
+- [x] 8.22 Realizar commit y push a GitHub.
 
 - [x] 8.23 Verificar todos los medios de pago simulados.
 - [x] 8.24 Verificar reintegros de reservas pendientes de pago.
