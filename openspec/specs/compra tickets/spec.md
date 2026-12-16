@@ -81,3 +81,33 @@ se repite una misma solicitud.
 #### Scenario: Operación reutilizada con datos diferentes
 - **WHEN** un cliente reutiliza su `operation_id` con datos de compra diferentes
 - **THEN** el sistema rechaza la solicitud
+
+### Requirement: Compra condicionada por política de cola
+El sistema MUST exigir un turno habilitado antes de confirmar una compra cuando la política active la cola para el evento.
+
+#### Scenario: Cola no activa
+- **WHEN** un cliente compra para un evento sin cola activa
+- **THEN** el sistema conserva el flujo directo de compra existente
+
+#### Scenario: Cola activa
+- **WHEN** un cliente compra para un evento con cola activa sin turno vigente
+- **THEN** Ventas rechaza la compra sin tocar inventario
+
+#### Scenario: Turno habilitado
+- **WHEN** el cliente con turno vigente confirma una compra
+- **THEN** Ventas ejecuta la compra idempotente existente y libera el turno al terminar
+
+### Requirement: Compra utilizando saldo a favor
+El sistema MUST ofrecer al cliente la opcion de utilizar su saldo disponible antes de confirmar una compra.
+
+#### Scenario: Confirmacion de compra con saldo
+- **WHEN** el cliente confirma una compra utilizando su saldo
+- **THEN** el sistema informa el importe total, el saldo aplicado y el importe restante
+
+#### Scenario: Compra rechazada
+- **WHEN** una compra no puede completarse
+- **THEN** el saldo del cliente permanece sin cambios
+
+#### Scenario: Compra para evento cancelado
+- **WHEN** un cliente intenta realizar una nueva compra para un evento cancelado o en cancelacion
+- **THEN** el sistema rechaza la operacion sin descontar saldo

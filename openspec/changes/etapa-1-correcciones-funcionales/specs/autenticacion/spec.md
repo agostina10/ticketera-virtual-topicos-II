@@ -1,4 +1,4 @@
-# Spec Delta
+﻿# Spec Delta
 
 ## MODIFIED Requirements
 
@@ -21,17 +21,36 @@ El sistema MUST autenticar usuarios registrados con correo normalizado y contras
 - **THEN** el sistema devuelve 401 y requiere un inicio de sesión nuevo
 
 ### Requirement: Roles de usuario
-El sistema MUST distinguir clientes, organizadores (`event_owner`) y administradores, y MUST aplicar permisos por rol en el backend además de adaptar la navegación.
+El sistema MUST distinguir administradores, event owners y clientes. El registro público MUST crear únicamente cuentas cliente con correos no institucionales; las cuentas privilegiadas sólo pueden ser creadas o asignadas por una operación administrativa autenticada que valide el dominio exacto del correo para el rol privilegiado.
 
 #### Scenario: Acceso según el rol
-- **GIVEN** un usuario inició sesión correctamente
-- **WHEN** solicita una operación protegida
-- **THEN** el sistema aplica el rol para permitir o denegar la operación
+- **WHEN** un usuario inicia sesión correctamente
+- **THEN** el sistema identifica su rol para determinar las funcionalidades a las que puede acceder
 
-#### Scenario: Registro público
-- **GIVEN** una persona completa el registro público
-- **WHEN** se guarda la cuenta
-- **THEN** se asigna administrador para administrador.tkt.com, event_owner para organizador.tkt.com y cliente para cualquier otro dominio exacto, ignorando el rol enviado
+#### Scenario: Registro público de cliente
+- **GIVEN** una persona envía un registro público válido con un correo de dominio no institucional
+- **WHEN** el sistema crea la cuenta
+- **THEN** asigna `cliente` aunque el cuerpo incluya otro rol
+
+#### Scenario: Registro público con correo institucional
+- **GIVEN** una persona envía un registro público válido con un correo `@administrador.tkt.com` o `@organizador.tkt.com`
+- **WHEN** solicita crear la cuenta
+- **THEN** el sistema devuelve `403`, informa que debe solicitar el alta a un administrador y no crea la cuenta
+
+#### Scenario: Alta privilegiada por administración
+- **GIVEN** un administrador autenticado solicita crear o promover una cuenta
+- **WHEN** solicita `administrador` con un correo `@administrador.tkt.com` o `event_owner` con un correo `@organizador.tkt.com`
+- **THEN** el sistema permite la asignación del rol solicitado
+
+#### Scenario: Dominio incompatible con rol privilegiado
+- **GIVEN** un administrador autenticado solicita crear o promover una cuenta
+- **WHEN** el correo no tiene el dominio institucional exacto requerido por `administrador` o `event_owner`
+- **THEN** el sistema devuelve `422` y conserva la cuenta existente sin cambios, o no crea una cuenta nueva
+
+#### Scenario: Degradación administrativa a cliente
+- **GIVEN** un administrador autenticado cambia una cuenta institucional a `cliente`
+- **WHEN** se aplican las protecciones administrativas existentes
+- **THEN** la degradación se permite sin exigir un dominio no institucional, salvo que otra protección vigente la rechace
 
 #### Scenario: Navegación del cliente
 - **GIVEN** inició sesión un cliente
@@ -61,12 +80,12 @@ El sistema MUST distinguir clientes, organizadores (`event_owner`) y administrad
 ## ADDED Requirements
 
 ### Requirement: Registro con datos normalizados y validados
-El sistema MUST validar y normalizar nombre, correo y contraseña en el backend, exigir confirmación coincidente y asignar roles por dominio exacto del correo normalizado según la política del prototipo académico.
+El sistema MUST validar y normalizar nombre, correo y contraseña en el backend, exigir confirmación coincidente y permitir el registro público únicamente de clientes con correos no institucionales.
 
 #### Scenario: Registro válido
 - **GIVEN** nombre, correo y contraseña son válidos
 - **WHEN** se envía el registro
-- **THEN** el sistema normaliza el correo, aplica bcrypt y crea una cuenta con el rol correspondiente al dominio
+- **THEN** el sistema normaliza el correo, aplica bcrypt y crea una cuenta con el rol cliente si el correo no es institucional
 
 #### Scenario: Confirmación de registro exitoso
 - **GIVEN** la cuenta fue persistida correctamente

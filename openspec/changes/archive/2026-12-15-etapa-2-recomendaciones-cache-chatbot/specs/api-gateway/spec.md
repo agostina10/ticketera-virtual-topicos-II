@@ -1,14 +1,31 @@
-# Spec Delta
+﻿# Spec Delta
 
 ## MODIFIED Requirements
 
 ### Requirement: Compatibilidad de la API pública
-El Gateway MUST conservar las rutas existentes y agregar recomendaciones personalizadas para clientes sin exponer servicios internos ni sus bases de datos.
+El Gateway MUST mantener las rutas de registro y administración de usuarios, conservando la respuesta exitosa de alta de cliente y aplicando las restricciones de dominios institucionales para los roles privilegiados.
 
 #### Scenario: El cliente usa una ruta pública existente
-- **GIVEN** el cliente usa una ruta  existente de autenticación, eventos o compras
-- **WHEN** el Gateway procesa o delega la solicitud
-- **THEN** conserva su contrato público establecido.
+- **WHEN** un cliente envía una solicitud válida a una ruta existente de autenticación, eventos o compras
+- **THEN** el Gateway la enruta al servicio responsable y devuelve la respuesta pública establecida
+
+#### Scenario: Registro público no institucional
+- **WHEN** se envía `POST /usuarios` con datos válidos y un correo no institucional
+- **THEN** responde `201` con una cuenta `cliente`
+
+#### Scenario: Registro público institucional rechazado
+- **WHEN** se envía `POST /usuarios` con un correo institucional
+- **THEN** responde `403` con un mensaje claro y no persiste un usuario
+
+#### Scenario: Alta administrativa compatible
+- **GIVEN** la solicitud contiene un JWT de administrador válido
+- **WHEN** se envía `POST /administrador/usuarios` con una combinación correo–rol permitida
+- **THEN** responde `201` y persiste la cuenta con el rol solicitado
+
+#### Scenario: Alta o promoción administrativa incompatible
+- **GIVEN** la solicitud contiene un JWT de administrador válido
+- **WHEN** se intenta crear o promover un rol privilegiado con un dominio incompatible
+- **THEN** `POST /administrador/usuarios` o `PATCH /administrador/usuarios/{id}/rol` responde `422` y no persiste el cambio
 
 #### Scenario: Consulta de recomendación
 - **GIVEN** un cliente autenticado solicita `GET /recomendaciones/mias`

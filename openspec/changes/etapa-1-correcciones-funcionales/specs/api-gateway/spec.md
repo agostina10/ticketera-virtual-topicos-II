@@ -1,27 +1,61 @@
-# Spec Delta
+﻿# Spec Delta
 
 ## MODIFIED Requirements
 
 ### Requirement: Compatibilidad de la API pública
-El Gateway MUST conservar las rutas públicas existentes, delegar a los servicios responsables y devolver contratos compatibles para los clientes actuales.
+El Gateway MUST mantener las rutas de registro y administración de usuarios, conservando la respuesta exitosa de alta de cliente y aplicando las restricciones de dominios institucionales para los roles privilegiados.
 
 #### Scenario: El cliente usa una ruta pública existente
-- **GIVEN** la ruta corresponde a autenticación, catálogo o compras
-- **WHEN** el cliente envía una solicitud válida
-- **THEN** el Gateway conserva el contrato público y responde según el servicio
+- **WHEN** un cliente envía una solicitud válida a una ruta existente de autenticación, eventos o compras
+- **THEN** el Gateway la enruta al servicio responsable y devuelve la respuesta pública establecida
+
+#### Scenario: Registro público no institucional
+- **WHEN** se envía `POST /usuarios` con datos válidos y un correo no institucional
+- **THEN** responde `201` con una cuenta `cliente`
+
+#### Scenario: Registro público institucional rechazado
+- **WHEN** se envía `POST /usuarios` con un correo institucional
+- **THEN** responde `403` con un mensaje claro y no persiste un usuario
+
+#### Scenario: Alta administrativa compatible
+- **GIVEN** la solicitud contiene un JWT de administrador válido
+- **WHEN** se envía `POST /administrador/usuarios` con una combinación correo–rol permitida
+- **THEN** responde `201` y persiste la cuenta con el rol solicitado
+
+#### Scenario: Alta o promoción administrativa incompatible
+- **GIVEN** la solicitud contiene un JWT de administrador válido
+- **WHEN** se intenta crear o promover un rol privilegiado con un dominio incompatible
+- **THEN** `POST /administrador/usuarios` o `PATCH /administrador/usuarios/{id}/rol` responde `422` y no persiste el cambio
+
+#### Scenario: Consulta de recomendación
+- **GIVEN** un cliente autenticado solicita `GET /recomendaciones/mias`
+- **WHEN** Catálogo y Ventas responden correctamente
+- **THEN** Gateway devuelve `limite`, recomendaciones con `evento`, `motivo` y el booleano `evento.disponible` confirmado por Ventas, los TTL locales declarados y códigos de error explícitos ante fallos.
+
+#### Scenario: Límite inválido
+- **GIVEN** un cliente autenticado informa un límite fuera del rango de 1 a 50
+- **WHEN** solicita recomendaciones
+- **THEN** Gateway devuelve 422 sin consultar los otros microservicios.
+
+#### Scenario: Historial con compras devueltas
+- **GIVEN** Ventas informa compras históricas activas e inactivas del cliente
+- **WHEN** Gateway genera o verifica las recomendaciones
+- **THEN** conserva el historial completo en Ventas y utiliza solamente las compras activas para obtener las preferencias y excluir los eventos comprados.
 
 ### Requirement: Autenticación y cumplimiento de roles
-El Gateway MUST validar JWT y autorización en el backend para toda operación protegida, considerando el rol y la propiedad del recurso.
+El Gateway MUST conservar la autenticación JWT y rechazar solicitudes sin credenciales válidas o sin el rol requerido para la operación solicitada. Sólo los administradores autenticados pueden crear cuentas administrativas o cambiar roles; las protecciones existentes contra el auto-cambio de rol y la eliminación del último administrador se mantienen.
 
 #### Scenario: Solicitud no autenticada
-- **GIVEN** falta un JWT válido
-- **WHEN** se solicita una operación protegida
-- **THEN** devuelve 401 y no realiza delegación
+- **WHEN** un solicitante no autenticado pide una operación protegida
+- **THEN** el Gateway rechaza la solicitud sin reenviarla como una operación autenticada
 
 #### Scenario: El solicitante no tiene el rol suficiente
-- **GIVEN** el JWT identifica un rol no autorizado
-- **WHEN** solicita una operación
-- **THEN** devuelve 403 y ningún servicio ejecuta la operación
+- **WHEN** un solicitante autenticado pide una operación no permitida para su rol
+- **THEN** el Gateway rechaza la solicitud y ningún servicio ejecuta la operación
+
+#### Scenario: Gestión administrativa no autorizada
+- **WHEN** una persona sin JWT válido o sin rol administrador solicita una alta o cambio administrativo de rol
+- **THEN** el Gateway responde `401` o `403` según corresponda y no modifica datos
 
 #### Scenario: Organizador administra un evento ajeno
 - **GIVEN** un organizador autenticado no es propietario del evento
@@ -63,28 +97,6 @@ El Gateway MUST mantener errores de validación procesables por el frontend y ev
 - **GIVEN** la solicitud de registro contiene uno o más campos inválidos
 - **WHEN** el Gateway devuelve el error al frontend
 - **THEN** cada error puede mostrarse como mensaje claro y nunca como `[object Object]`
-
-### Requirement: Asignación automática de roles
-El Gateway MUST asignar el rol según el dominio exacto del correo normalizado, ignorar roles enviados por el solicitante y permitir el registro sin código de invitación ni autorización previa.
-
-#### Scenario: Registro de administrador
-- **GIVEN** el usuario proporciona datos válidos
-- **WHEN** el dominio es administrador.tkt.com
-- **THEN** asigna el rol administrador
-
-#### Scenario: Registro de organizador
-- **GIVEN** el usuario proporciona datos válidos
-- **WHEN** el dominio es organizador.tkt.com
-- **THEN** asigna el rol event_owner
-
-#### Scenario: Registro de cliente
-- **GIVEN** el usuario proporciona datos válidos
-- **WHEN** el dominio es diferente de los dominios institucionales
-- **THEN** asigna el rol cliente
-
-#### Scenario: Manipulación del rol
-- **WHEN** el solicitante envía un rol diferente al correspondiente a su dominio
-- **THEN** ignora el rol enviado y asigna el correspondiente al dominio
 
 ### Requirement: Persistencia de usuarios
 El Gateway MUST guardar los usuarios y sus roles en PostgreSQL sin duplicar correos electrónicos.
