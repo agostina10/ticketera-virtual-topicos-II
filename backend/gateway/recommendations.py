@@ -29,7 +29,14 @@ from .recommendation_cache import (
 
 
 HTTP_TIMEOUT_SECONDS = 5.0
-RECOMMENDATION_CACHE: Cache = InMemoryCache()
+try:
+    from .fakeredis_cache import FakeRedisCache
+    RECOMMENDATION_CACHE: Cache = FakeRedisCache()
+    logging.getLogger("uvicorn.error").info("Cache provider: FakeRedis")
+except ImportError:
+    RECOMMENDATION_CACHE: Cache = InMemoryCache()
+    logging.getLogger("uvicorn.error").warning("Cache provider: InMemoryCache")
+
 _logger = logging.getLogger("uvicorn.error")
 
 

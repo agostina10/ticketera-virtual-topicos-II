@@ -11,3 +11,5 @@ alembic>=1.13,<2.0
 psycopg[binary]>=3.1,<4.0
 python-multipart
 Pillow
+fakeredis==2.41.0
+python-dotenv==1.2.4

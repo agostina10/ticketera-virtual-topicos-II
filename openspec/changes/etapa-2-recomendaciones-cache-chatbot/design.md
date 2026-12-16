@@ -8,8 +8,10 @@ base de datos PostgreSQL y se comunica mediante HTTP.
 
 Para esta etapa se incorpora un sistema de recomendaciones
 personalizadas y una caché en memoria utilizando Python.
-No se utiliza Redis por cuestiones de espacio disponible
-en la computadora.
+Se utiliza FakeRedis como proveedor principal de cache,
+sin instalar un servidor Redis independiente.
+InMemoryCache se conserva como alternativa cuando
+FakeRedis no se encuentra instalado.
 
 ## Goals / Non-Goals
 
@@ -116,7 +118,18 @@ en la computadora.
   las colas y la seguridad del registro de usuarios
   se documentan en sus respectivos changes de OpenSpec.
 
+- FakeRedis utiliza la interfaz compatible con Redis,
+  con almacenamiento local en memoria, vencimiento TTL,
+  invalidacion y una capacidad maxima de 200 entradas
+  mediante una politica LRU.
+
+- Se mantiene el registro de operaciones de cache
+  y la proteccion del acceso concurrente.
+
 ## Risks / Trade-offs
+
+- FakeRedis no reemplaza un servidor Redis distribuido
+  en un entorno de produccion.
 
 - La caché en memoria no se comparte entre distintas
   instancias del Gateway.
