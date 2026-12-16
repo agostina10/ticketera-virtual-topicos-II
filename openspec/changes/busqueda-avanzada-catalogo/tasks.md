@@ -11,11 +11,11 @@
 
 ## 2. Validación
 
-- [ ] 2.1 Verificar disponibilidad y combinación de filtros.
-- [ ] 2.2 Verificar limpieza de filtros y contador.
-- [ ] 2.3 Verificar que la ciudad sea obligatoria al realizar una búsqueda.
-- [ ] 2.4 Verificar el ordenamiento de los eventos.
-- [ ] 2.5 Verificar que los eventos agotados aparezcan al final.
-- [ ] 2.6 Verificar el diseño y la visualización del catálogo.
-- [ ] 2.7 Ejecutar pruebas de regresión.
-- [ ] 2.8 Validar OpenSpec.
+- [x] 2.1 Verificar disponibilidad y combinación de filtros.
+- [x] 2.2 Verificar limpieza de filtros y contador.
+- [x] 2.3 Verificar que la ciudad sea obligatoria al realizar una búsqueda.
+- [x] 2.4 Verificar el ordenamiento de los eventos.
+- [x] 2.5 Verificar que los eventos agotados aparezcan al final.
+- [x] 2.6 Verificar el diseño y la visualización del catálogo.
+- [x] 2.7 Ejecutar pruebas de regresión.
+- [x] 2.8 Validar OpenSpec.

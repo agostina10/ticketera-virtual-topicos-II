@@ -159,12 +159,12 @@ def test_cache_fallida_o_corrupta_se_descarta_y_recompone(monkeypatch):
     monkeypatch.setattr(
         recommendations,
         "consultar_catalogo_publicado",
-        lambda _url: llamadas.append("catalogo") or [evento(1)],
+        lambda _url: llamadas.append("catalogo") or [evento(1), evento(2)],
     )
     monkeypatch.setattr(
         recommendations,
         "consultar_historial_propio",
-        lambda _url, _token: llamadas.append("historial") or [],
+        lambda _url, _token: llamadas.append("historial") or [{"evento_id": 2, "activa": True}],
     )
     monkeypatch.setattr(
         recommendations,

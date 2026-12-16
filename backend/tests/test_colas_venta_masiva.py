@@ -95,7 +95,7 @@ def test_ventas_exige_turno_solo_cuando_la_cola_esta_activa(monkeypatch):
     monkeypatch.setattr(
         main,
         "procesar_compra_agrupada",
-        lambda *_: ("creada", {"operation_id": "op-con-turno"}),
+        lambda *args, **kwargs: ("creada", {"operation_id": "op-con-turno"}),
     )
     try:
         colas.configurar_cola(40, True)

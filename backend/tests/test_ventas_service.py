@@ -178,22 +178,50 @@ def ventas_database(ventas, monkeypatch):
     client, main, _, _ = ventas
     database = importlib.import_module("ventas.database")
     models = importlib.import_module("ventas.models")
+
+    database_url = os.environ["VENTAS_DATABASE_URL"]
+
+    if make_url(database_url).database != "ticketera_ventas_test":
+        pytest.fail("Solo se permite la base de pruebas")
+
+    esquema = "test_" + uuid4().hex
+
     test_engine = create_engine(
-        "sqlite+pysqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
+        database_url,
+        connect_args={"options": f"-c search_path={esquema}"},
     )
-    models.Base.metadata.create_all(test_engine)
-    test_session = sessionmaker(
-        bind=test_engine,
-        autoflush=False,
-        expire_on_commit=False,
-    )
-    monkeypatch.setattr(database, "SessionLocal", test_session)
 
-    yield client, main, test_session, models
+    creado = False
 
-    test_engine.dispose()
+    try:
+        with test_engine.begin() as connection:
+            if connection.execute(
+                text("SELECT current_database()")
+            ).scalar_one() != "ticketera_ventas_test":
+                pytest.fail("Base de datos incorrecta")
+
+            connection.execute(text(f"CREATE SCHEMA {esquema}"))
+
+        creado = True
+        models.Base.metadata.create_all(test_engine)
+
+        test_session = sessionmaker(
+            bind=test_engine,
+            autoflush=False,
+            expire_on_commit=False,
+        )
+
+        monkeypatch.setattr(database, "SessionLocal", test_session)
+
+        yield client, main, test_session, models
+
+    finally:
+        if creado:
+            with test_engine.begin() as connection:
+                connection.execute(
+                    text(f"DROP SCHEMA {esquema} CASCADE")
+                )
+        test_engine.dispose()
 
 
 @pytest.fixture
@@ -332,9 +360,12 @@ def crear_compra_activa(session, models, *, compra_id, operacion_id, evento_id,
         precio_unitario=precio,
         activa=True,
     )
+    session.flush()
     if operacion is not None:
         session.add(operacion)
+        session.flush()
     session.add(compra)
+    session.flush()
     return compra
 
 
@@ -993,7 +1024,7 @@ def test_historial_no_inventa_precio_para_compras_anteriores(ventas_database):
     assert compras["historica-sin-precio"]["total"] is None
     assert compras["historica-sin-precio"]["asiento_etiqueta"] == "A1"
     assert compras["nueva-con-precio"]["precio_unitario"] == 390.0
-    assert compras["nueva-con-precio"]["fecha_compra"] == "2026-12-02T12:30:00"
+    assert datetime.fromisoformat(compras["nueva-con-precio"]["fecha_compra"]).replace(tzinfo=None) == datetime(2026, 12, 2, 12, 30)
     assert compras["nueva-con-precio"]["total"] == 390.0
     assert compras["nueva-con-precio"]["asiento_etiqueta"] == "B1"
     assert compras["general-con-precio"]["zona_nombre"] == "Platea General"
@@ -1076,9 +1107,15 @@ def test_compra_numerada_usa_core_y_persiste_en_sesion_de_ventas(ventas):
             "operation_id": "op-001",
             "precio_unitario": 150.0,
             "idempotente": False,
+            "total": 150.0,
+            "saldo_aplicado": 0.0,
+            "medio_pago": "simulado",
+            "importe_restante": 150.0,
+            "importe_pendiente": 0.0,
+            "estado_pago": "confirmado_simulado",
         },
     }
-    assert validaciones == [(13, token)]
+    assert validaciones == [(13, token), (13, token)]
     assert factory.begin_count == 1
     assert factory.commits == 1
     assert factory.rollbacks == 0
@@ -1217,6 +1254,8 @@ def test_reintento_idempotente_conserva_el_contrato_y_no_actualiza_inventario(
         "evento_id": 13,
         "payload_hash": core._hash_payload_compra(13, [25], None, None),
         "total": 150,
+        "saldo_aplicado": Decimal("0.00"),
+        "medio_pago": "simulado",
     }
     factory.session.existing_details = [{
         "id": 72,
@@ -3058,3 +3097,84 @@ def test_configurable_postgresql_200_asientos(ventas_postgresql, diferenciado):
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM compras WHERE evento_id=:e"), {"e": evento}).scalar_one() == 2
         assert conn.execute(text("SELECT count(*) FROM asientos WHERE evento_id=:e AND estado='vendido'"), {"e": evento}).scalar_one() == 2
+
+
+@pytest.mark.parametrize("cantidad_clientes", [10, 50, 100])
+def test_estres_compra_mismo_asiento(ventas_postgresql, cantidad_clientes):
+    from time import perf_counter
+    from collections import Counter
+
+    client, main, engine, eventos_creados = ventas_postgresql
+
+    organizador_id, clientes, evento_id, sufijo = crear_datos_postgresql(
+        engine,
+        cantidad_clientes=cantidad_clientes,
+        eventos_creados=eventos_creados,
+    )
+
+    registro = registrar_inventario_postgresql(
+        client, organizador_id, evento_id,
+        [f"A{i}" for i in range(1, 25)], [],
+    )
+    assert registro.status_code == 201
+
+    with engine.connect() as connection:
+        asiento_id = connection.execute(
+            text("SELECT id FROM asientos WHERE evento_id = :evento_id AND nombre = 'A1'"),
+            {"evento_id": evento_id},
+        ).scalar_one()
+
+    barrera = Barrier(cantidad_clientes)
+
+    def comprar(cliente_id):
+        with TestClient(main.app) as http_client:
+            barrera.wait(timeout=120)
+            inicio = perf_counter()
+
+            respuesta = http_client.post(
+                "/compras",
+                headers={
+                    "Authorization": f"Bearer {crear_token('cliente', cliente_id)}"
+                },
+                json={
+                    "operation_id": f"{sufijo}-{cliente_id}",
+                    "evento_id": evento_id,
+                    "asiento_id": asiento_id,
+                },
+            )
+
+            return respuesta.status_code, perf_counter() - inicio
+
+    inicio_total = perf_counter()
+
+    with ThreadPoolExecutor(max_workers=cantidad_clientes) as executor:
+        resultados = list(executor.map(comprar, clientes))
+
+    duracion = perf_counter() - inicio_total
+    estados = Counter(codigo for codigo, _ in resultados)
+    tiempos = [tiempo for _, tiempo in resultados]
+
+    with engine.connect() as connection:
+        cantidad = connection.execute(
+            text("SELECT COUNT(*) FROM compras WHERE evento_id = :evento_id"),
+            {"evento_id": evento_id},
+        ).scalar_one()
+
+        estado = connection.execute(
+            text("SELECT estado FROM asientos WHERE id = :asiento_id"),
+            {"asiento_id": asiento_id},
+        ).scalar_one()
+
+    print(f"\nClientes simultaneos: {cantidad_clientes}")
+    print(f"Compras exitosas: {estados[201]}")
+    print(f"Conflictos controlados: {estados[409]}")
+    print(f"Errores inesperados: {cantidad_clientes - estados[201] - estados[409]}")
+    print(f"Compras registradas en PostgreSQL: {cantidad}")
+    print(f"Duracion total: {duracion:.2f} segundos")
+    print(f"Respuesta promedio: {sum(tiempos)/len(tiempos):.3f} segundos")
+    print(f"Respuesta maxima: {max(tiempos):.3f} segundos")
+
+    assert estados[201] == 1
+    assert estados[409] == cantidad_clientes - 1
+    assert cantidad == 1
+    assert estado == "vendido"

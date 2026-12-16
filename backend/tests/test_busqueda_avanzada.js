@@ -13,8 +13,10 @@ async function probar() {
   await contexto.cargarEventos();
   assert.match(elementos['event-grid'].innerHTML, /Agotado/);
   assert.match(elementos['event-count'].textContent, /^2 eventos/);
+  elementos['ciudad'].value = 'La Plata';
   elementos['solo-disponibles'].checked = true;
   await elementos['solo-disponibles'].change();
+  await contexto.cargarEventos();
   assert.match(elementos['event-grid'].innerHTML, /Disponible/);
   assert.doesNotMatch(elementos['event-grid'].innerHTML, /Agotado/);
   assert.match(elementos['event-count'].textContent, /^1 evento publicado/);

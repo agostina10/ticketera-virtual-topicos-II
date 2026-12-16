@@ -27,7 +27,7 @@
 - [x] 4.2 Probar concurrencia de aprobación, doble liberación y reintentos idempotentes.
 - [x] 4.3 Probar reventa de asiento devuelto preservando ambas entradas históricas.
 - [x] 4.4 Ejecutar regresión de compras, disponibilidad, historial y recomendaciones en bases `_test`.
-- [ ] 4.5 Actualizar documentación y validar OpenSpec en modo estricto antes de cierre.
+- [x] 4.5 Actualizar documentación y validar OpenSpec en modo estricto antes de cierre.
 
 ## 5. Interfaz de devoluciones
 

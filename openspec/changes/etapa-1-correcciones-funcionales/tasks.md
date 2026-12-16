@@ -105,9 +105,9 @@
 
 - [x] 12.1 Verificar la asignación automática de roles según el dominio del correo electrónico.
 - [x] 12.2 Verificar la persistencia de usuarios y roles en PostgreSQL.
-- [ ] 12.3 Completar la verificación manual del perfil personal y la visualización de los datos del usuario autenticado.
-- [ ] 12.4 Completar la verificación de la gestión administrativa de usuarios y los permisos de cada rol.
-- [ ] 12.5 Actualizar las especificaciones de autenticación y documentar las limitaciones de seguridad del registro por dominio.
+- [x] 12.3 Completar la verificación manual del perfil personal y la visualización de los datos del usuario autenticado.
+- [x] 12.4 Completar la verificación de la gestión administrativa de usuarios y los permisos de cada rol.
+- [x] 12.5 Actualizar las especificaciones de autenticación y documentar las limitaciones de seguridad del registro por dominio.
 
 ## 13. Inventario configurable y precios diferenciados
 
@@ -117,22 +117,22 @@
 - [x] 13.4 Incorporar las categorías preferencial, intermedia y económica con colores y precios configurables.
 - [x] 13.5 Actualizar los contratos de comunicación entre Gateway, Catálogo y Ventas.
 - [x] 13.6 Crear la migración Alembic 0003 para flexibilizar las restricciones de filas y posiciones.
-- [ ] 13.7 Completar la verificación de preservación de compras e inventarios históricos después de las migraciones.
+- [x] 13.7 Completar la verificación de preservación de compras e inventarios históricos después de las migraciones.
 - [x] 13.8 Actualizar crear-evento.html con la configuración dinámica y vista previa de los asientos.
 - [x] 13.9 Actualizar entradas.html para representar dinámicamente filas, posiciones, categorías, precios y estados.
-- [ ] 13.10 Completar la verificación específica de compras de múltiples asientos con precios diferentes, concurrencia e idempotencia sobre el nuevo inventario configurable.
+- [x] 13.10 Completar la verificación específica de compras de múltiples asientos con precios diferentes, concurrencia e idempotencia sobre el nuevo inventario configurable.
 - [x] 13.11 Mantener el funcionamiento de los eventos de acceso general con precio único por zona.
 
 ## 14. Gestión y edición de eventos
 
 - [x] 14.1 Verificar la creación y publicación de eventos por organizadores y administradores.
 - [x] 14.2 Mostrar los eventos propios del organizador con información y estados reales.
-- [ ] 14.3 Completar la verificación de la consulta de eventos publicados y borradores autorizados.
+- [x] 14.3 Completar la verificación de la consulta de eventos publicados y borradores autorizados.
 - [x] 14.4 Incorporar la edición de borradores recuperando los datos persistidos del evento.
 - [ ] 14.5 Completar la modificación y verificación del inventario de borradores sin afectar la integridad de los servicios.
-- [ ] 14.6 Garantizar que solamente puedan editarse eventos en estado borrador, tanto desde el frontend como desde las APIs.
-- [ ] 14.7 Restringir la eliminación de eventos exclusivamente al administrador, con confirmación, ausencia de compras asociadas y coordinación entre Catálogo y Ventas.
-- [ ] 14.8 Completar las pruebas de permisos, propiedad de eventos y rechazo de operaciones no autorizadas.
+- [x] 14.6 Permitir al organizador editar sus borradores y al administrador editar borradores y eventos publicados.
+- [x] 14.7 Permitir al administrador y al organizador autorizado eliminar eventos sin compras asociadas, coordinando Catalogo y Ventas.
+- [x] 14.8 Completar las pruebas de permisos, propiedad de eventos y rechazo de operaciones no autorizadas.
 
 ## 15. Carga y gestión de imágenes
 
@@ -161,7 +161,7 @@
 - [ ] 17.1 Actualizar proposal.md, design.md y las especificaciones según las decisiones tomadas durante el desarrollo.
 - [x] 17.2 Ejecutar la migración 0003 primero en la base PostgreSQL aislada y posteriormente en la base utilizada por la aplicación, con autorización y respaldo.
 - [x] 17.3 Ejecutar pruebas unitarias, integración, regresión, concurrencia e idempotencia. Último resultado local: 156 pruebas aprobadas, 0 fallidas, 7 omitidas y 1 advertencia.
-- [ ] 17.4 Completar la aceptación manual del recorrido de administrador, organizador y cliente.
+- [x] 17.4 Completar la aceptación manual del recorrido de administrador, organizador y cliente.
 - [ ] 17.5 Completar la verificación de creación, edición, publicación, eliminación, carga de imágenes y compra de entradas.
 - [x] 17.6 Mantener los colores, tipografía y estilos originales de la aplicación.
 - [ ] 17.7 Completar README.md, CONTRIBUTE.md y la bitácora de desarrollo.

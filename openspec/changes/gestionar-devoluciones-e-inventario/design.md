@@ -36,3 +36,6 @@ Ventas es propietario de compras e inventario PostgreSQL; Gateway aplica autoriz
 ## Open Questions
 
 No hay preguntas abiertas para este bloque: se aprobó una ventana exclusiva de 24 horas antes del evento, devoluciones parciales y reintegro simulado del 100 % del precio original de las entradas seleccionadas.
+## Evolución posterior
+
+El cambio cancelacion-eventos-saldo-cliente incorpora el reintegro mediante saldo a favor del cliente, por el 100 % del importe efectivamente abonado, excluyendo los importes pendientes de pago en boletería.

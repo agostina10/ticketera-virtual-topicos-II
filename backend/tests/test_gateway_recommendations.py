@@ -36,7 +36,7 @@ def test_ranking_infiere_preferencias_y_aplica_desempates_estables():
         AHORA,
     )
 
-    assert [recomendacion.evento["id"] for recomendacion in resultado] == [13, 11, 12]
+    assert [recomendacion.evento["id"] for recomendacion in resultado] == [13, 12]
     assert resultado[0].motivo == "Coincide con categorías y ciudades de tus compras anteriores"
 
 
@@ -58,8 +58,8 @@ def test_ranking_infiere_preferencias_y_aplica_desempates_estables():
                 evento(3, categoria="Teatro", ciudad="LA PLATA", fecha="2026-12-15T20:00:00"),
                 evento(2, categoria="Comedia", ciudad="la plata", fecha="2026-12-15T20:00:00"),
             ],
-            [2, 3],
-            "Coincide con ciudades de tus compras anteriores",
+            [],
+            None,
         ),
     ],
 )
@@ -86,7 +86,7 @@ def test_ranking_excluye_comprados_no_publicados_agotados_vencidos_y_eventos_his
         evento(2, estado="borrador"),
         evento(3),
         evento(4, fecha="2026-12-01T20:00:00"),
-        evento(5, categoria="Teatro", ciudad="La Plata"),
+        evento(5, ciudad="La Plata"),
         evento(6, fecha="2026-12-07T12:00:00+00:00"),
     ]
     compras = [
@@ -101,16 +101,16 @@ def test_ranking_excluye_comprados_no_publicados_agotados_vencidos_y_eventos_his
     )
 
     assert [recomendacion.evento["id"] for recomendacion in resultado] == [5]
-    assert resultado[0].motivo == "Evento próximo disponible"
+    assert resultado[0].motivo == "Coincide con categorías de tus compras anteriores"
 
 
 def test_ranking_expone_disponibilidad_confirmada_para_la_tarjeta_de_recomendacion():
-    eventos = [evento(1), evento(2)]
+    eventos = [evento(1), evento(2), evento(3)]
 
     resultado = recommendations.rankear_recomendaciones(
         eventos,
-        [],
-        {"1": True, "2": False},
+        [{"evento_id": 3, "activa": True}],
+        {"1": True, "2": False, "3": True},
         AHORA,
     )
 
@@ -118,7 +118,7 @@ def test_ranking_expone_disponibilidad_confirmada_para_la_tarjeta_de_recomendaci
     assert resultado[0].evento["disponible"] is True
 
 
-def test_cold_start_usa_fecha_e_identificador_y_devuelve_vacio_solo_sin_elegibles():
+def test_cold_start_no_recomienda_sin_compras_activas():
     eventos = [
         evento(3, fecha="2026-12-10T20:00:00"),
         evento(2, fecha="2026-12-10T20:00:00"),
@@ -131,8 +131,7 @@ def test_cold_start_usa_fecha_e_identificador_y_devuelve_vacio_solo_sin_elegible
         AHORA,
     )
 
-    assert [recomendacion.evento["id"] for recomendacion in resultado] == [1, 2, 3]
-    assert all(recomendacion.motivo == "Evento próximo disponible" for recomendacion in resultado)
+    assert resultado == []
     assert recommendations.rankear_recomendaciones(eventos, [], {"1": False, "2": False, "3": False}, AHORA) == []
 
 
@@ -160,7 +159,7 @@ def test_clientes_http_reutilizan_contratos_y_reenvian_jwt(monkeypatch):
         def get(self, url, headers=None, params=None):
             solicitudes.append((url, headers, params))
             if url.endswith("/eventos"):
-                return Respuesta({"eventos": [evento(1), evento(2, categoria="Teatro")]})
+                return Respuesta({"eventos": [evento(1), evento(2)]})
             if url.endswith("/compras/mias"):
                 return Respuesta({"compras": [{"evento_id": 1, "activa": True}]})
             return Respuesta({
@@ -244,7 +243,7 @@ def test_ttl_vencidos_recomponen_con_catalogo_y_ventas_por_http(monkeypatch):
         def get(self, url, headers=None, params=None):
             solicitudes.append((url, headers, params))
             if url.endswith("/eventos"):
-                return Respuesta({"eventos": [evento(1), evento(2, categoria="Teatro")]})
+                return Respuesta({"eventos": [evento(1), evento(2)]})
             if url.endswith("/compras/mias"):
                 return Respuesta({"compras": [{"evento_id": 1, "activa": True}]})
             return Respuesta({
@@ -298,11 +297,7 @@ def test_ranking_usa_solo_compras_activas_para_exclusion_y_preferencias():
         AHORA,
     )
 
-    assert [recomendacion.evento["id"] for recomendacion in resultado] == [1, 2, 3]
-    assert all(
-        recomendacion.motivo == "Evento próximo disponible"
-        for recomendacion in resultado
-    )
+    assert resultado == []
 
 
 @pytest.mark.parametrize(
@@ -318,7 +313,7 @@ def test_ranking_usa_solo_compras_activas_para_exclusion_y_preferencias():
                 {"evento_id": 1, "activa": False},
                 {"evento_id": 1, "activa": False},
             ],
-            [1, 2],
+            [],
             id="devolucion-total",
         ),
         pytest.param(

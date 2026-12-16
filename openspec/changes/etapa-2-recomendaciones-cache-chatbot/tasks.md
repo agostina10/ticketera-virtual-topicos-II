@@ -86,37 +86,37 @@
 - [x] 4.3 Utilizar solamente las compras activas
   para obtener las preferencias del cliente.
 
-- [ ] 4.4 Verificar que los clientes nuevos no
+- [x] 4.4 Verificar que los clientes nuevos no
   reciban recomendaciones.
 
-- [ ] 4.5 Verificar que se recomienden solamente
+- [x] 4.5 Verificar que se recomienden solamente
   eventos de las categorías compradas anteriormente.
 
-- [ ] 4.6 Verificar que no se recomienden eventos
+- [x] 4.6 Verificar que no se recomienden eventos
   comprados, agotados o cuya fecha ya pasó.
 
-- [ ] 4.7 Verificar el comportamiento de las
+- [x] 4.7 Verificar el comportamiento de las
   recomendaciones después de una devolución
   total, parcial, pendiente o rechazada.
 
-- [ ] 4.8 Verificar el funcionamiento de la caché,
+- [x] 4.8 Verificar el funcionamiento de la caché,
   sus tiempos de duración e invalidaciones.
 
-- [ ] 4.9 Verificar que la sección de recomendaciones
+- [x] 4.9 Verificar que la sección de recomendaciones
   se oculte cuando no existan resultados.
 
-- [ ] 4.10 Actualizar las pruebas automatizadas
+- [x] 4.10 Actualizar las pruebas automatizadas
   según las nuevas reglas de recomendaciones.
 
-- [ ] 4.11 Ejecutar las pruebas automatizadas.
+- [x] 4.11 Ejecutar las pruebas automatizadas.
 
-- [ ] 4.12 Ejecutar las pruebas de regresión para
+- [x] 4.12 Ejecutar las pruebas de regresión para
   verificar que las funcionalidades anteriores
   continúen funcionando correctamente.
 
-- [ ] 4.13 Actualizar la documentación del proyecto.
+- [x] 4.13 Actualizar la documentación del proyecto.
 
-- [ ] 4.14 Validar OpenSpec.
+- [x] 4.14 Validar OpenSpec.
 
 ## Workflow follow-up
 
